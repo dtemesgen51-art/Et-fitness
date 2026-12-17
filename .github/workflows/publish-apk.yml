@@ -1,0 +1,95 @@
+name: Publish Prebuilt Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "apk-distribution/app-debug.apk"
+      - "apk-distribution/app-debug.apk.sha256"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate prebuilt APK and SHA-256 checksum
+        id: validate_apk
+        run: |
+          set -euo pipefail
+
+          APK_PATH="apk-distribution/app-debug.apk"
+          SHA_PATH="apk-distribution/app-debug.apk.sha256"
+
+          if [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "Error: $APK_PATH is missing or empty."
+            exit 1
+          fi
+
+          if [ ! -f "$SHA_PATH" ]; then
+            echo "Error: $SHA_PATH is missing."
+            exit 1
+          fi
+
+          EXPECTED_SHA=$(awk '{print $1}' "$SHA_PATH")
+          ACTUAL_SHA=$(sha256sum "$APK_PATH" | awk '{print $1}')
+
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "Error: SHA-256 checksum mismatch! Expected $EXPECTED_SHA, got $ACTUAL_SHA."
+            exit 1
+          fi
+
+          unzip -tq "$APK_PATH"
+
+          APK_SIZE_BYTES=$(stat -c '%s' "$APK_PATH")
+          APK_SIZE_HUMAN=$(ls -lh "$APK_PATH" | awk '{print $5}')
+
+          echo "sha256=$ACTUAL_SHA" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "size_human=$APK_SIZE_HUMAN" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release with prebuilt app-debug.apk
+        id: create_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          APK_SHA="${{ steps.validate_apk.outputs.sha256 }}"
+          APK_SIZE_BYTES="${{ steps.validate_apk.outputs.size_bytes }}"
+          APK_SIZE_HUMAN="${{ steps.validate_apk.outputs.size_human }}"
+
+          RELEASE_NOTES=$(printf 'Pre-compiled Android debug APK built inside Google AI Studio.\n- Asset: app-debug.apk\n- Size: %s (%s bytes)\n- SHA-256: %s' "$APK_SIZE_HUMAN" "$APK_SIZE_BYTES" "$APK_SHA")
+
+          gh release create "$RELEASE_TAG" \
+            "apk-distribution/app-debug.apk" \
+            --title "Android Debug APK ($RELEASE_TAG)" \
+            --notes "$RELEASE_NOTES" \
+            --latest
+
+          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "release_url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
+          echo "direct_url=$DIRECT_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Write GitHub Step Summary
+        run: |
+          {
+            echo "## Prebuilt Android Debug APK Published"
+            echo ""
+            echo "- **Release Tag:** \`${{ steps.create_release.outputs.release_tag }}\`"
+            echo "- **APK Size:** ${{ steps.validate_apk.outputs.size_human }} (${{ steps.validate_apk.outputs.size_bytes }} bytes)"
+            echo "- **SHA-256:** \`${{ steps.validate_apk.outputs.sha256 }}\`"
+            echo "- **GitHub Release Page:** ${{ steps.create_release.outputs.release_url }}"
+            echo "- **Direct Latest APK Download URL:** ${{ steps.create_release.outputs.direct_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"

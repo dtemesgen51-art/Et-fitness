@@ -1,0 +1,17 @@
+*.iml
+.gradle
+.idea
+.DS_Store
+/build
+/app/build
+/.build-outputs
+/captures
+.externalNativeBuild
+.cxx
+.kotlin
+local.properties
+*.aab
+*-debug.log
+firestore-debug.log
+firebase-debug.log
+debug.keystore

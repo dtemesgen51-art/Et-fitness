@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "EthioFitness user health profile, medical & budget preferences, language preference, daily hydration/scan/chat counters, subscription state, and one-time OTP activation",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string" },
+        "username": { "type": "string", "description": "Unique lowercase handle" },
+        "phoneNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "age": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["Male", "Female"] },
+        "weightKg": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "fitnessGoal": { "type": "string" },
+        "targetMuscleGroup": { "type": "string" },
+        "activityLevel": { "type": "string" },
+        "medicalCondition": { "type": "string" },
+        "medications": { "type": "string" },
+        "mealBudgetTier": { "type": "string", "enum": ["budget", "standard", "high_protein"] },
+        "preferredLanguage": { "type": "string", "enum": ["en", "am", "om"] },
+        "dailyCalorieGoal": { "type": "integer" },
+        "onboardingCompleted": { "type": "boolean" },
+        "planTier": { "type": "string", "enum": ["free", "economy", "premium"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "subscriptionStatus": { "type": "string", "enum": ["free", "pending_verification", "active", "expired"] },
+        "requestedPlanTier": { "type": "string", "enum": ["economy", "premium"] },
+        "requestedBillingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "subscriptionStartDate": { "type": "string", "format": "date-time" },
+        "subscriptionEndDate": { "type": "string", "format": "date-time" },
+        "lastVerificationRequestAt": { "type": "string", "format": "date-time" },
+        "dailyScanCount": { "type": "integer" },
+        "dailyScanDateKey": { "type": "string" },
+        "dailyChatCount": { "type": "integer" },
+        "dailyChatDateKey": { "type": "string" },
+        "waterGlassesToday": { "type": "integer" },
+        "waterDateKey": { "type": "string" },
+        "workoutStreak": { "type": "integer" },
+        "lastWorkoutDate": { "type": "string" },
+        "pendingOtpCode": { "type": "string" },
+        "pendingOtpPlanTier": { "type": "string", "enum": ["economy", "premium"] },
+        "pendingOtpBillingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "pendingOtpUsed": { "type": "boolean" },
+        "pendingOtpCreatedAt": { "type": "string", "format": "date-time" },
+        "redeemedOtpCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "phoneNumber", "email", "age", "gender", "weightKg", "heightCm", "fitnessGoal", "activityLevel", "dailyCalorieGoal", "onboardingCompleted", "planTier", "subscriptionStatus", "workoutStreak", "createdAt", "updatedAt"]
+    },
+    "MealLog": {
+      "title": "MealLog",
+      "description": "AI-analyzed meal nutrition record with full gram macros and mineral/vitamin breakdown",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "foodName": { "type": "string" },
+        "portionSize": { "type": "string" },
+        "calories": { "type": "integer" },
+        "proteinGrams": { "type": "number" },
+        "carbsGrams": { "type": "number" },
+        "fatsGrams": { "type": "number" },
+        "fiberGrams": { "type": "number" },
+        "sugarGrams": { "type": "number" },
+        "sodiumMg": { "type": "number" },
+        "micronutrients": { "type": "string" },
+        "mineralsDetail": { "type": "string" },
+        "vitaminsDetail": { "type": "string" },
+        "healthScore": { "type": "integer" },
+        "dietaryAdvice": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "mealType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "foodName", "portionSize", "calories", "proteinGrams", "carbsGrams", "fatsGrams", "fiberGrams", "healthScore", "dietaryAdvice", "dateKey", "mealType", "createdAt", "updatedAt"]
+    },
+    "WorkoutLog": {
+      "title": "WorkoutLog",
+      "description": "Daily personalized gym workout routine and completion state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "routineTitle": { "type": "string" },
+        "focusArea": { "type": "string" },
+        "exercises": { "type": "array" },
+        "completedExerciseIds": { "type": "array" },
+        "totalExercises": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "routineTitle", "focusArea", "exercises", "completedExerciseIds", "totalExercises", "completed", "createdAt", "updatedAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Telebirr payment verification request with plan cycle, amount in ETB, and uploaded receipt metadata",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "username": { "type": "string" },
+        "email": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "telebirrAccount": { "type": "string" },
+        "requestedPlanTier": { "type": "string", "enum": ["economy", "premium"] },
+        "requestedBillingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "amountEtb": { "type": "integer" },
+        "receiptFileName": { "type": "string" },
+        "receiptMimeType": { "type": "string" },
+        "receiptSizeBytes": { "type": "integer" },
+        "receiptPreviewBase64": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending_verification", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "email", "phoneNumber", "paymentMethod", "telebirrAccount", "requestedPlanTier", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, subscription status, OTP redemption, medical/budget settings, and daily counters"
+    },
+    "/users/{userId}/meal_logs/{mealId}": {
+      "schema": { "$ref": "#/entities/MealLog" },
+      "description": "User-scoped daily nutrition meal logs"
+    },
+    "/users/{userId}/workout_logs/{dateKey}": {
+      "schema": { "$ref": "#/entities/WorkoutLog" },
+      "description": "User-scoped daily personalized gym workouts"
+    },
+    "/verification_requests/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Telebirr subscription verification queue"
+    },
+    "/usernames/{username}": {
+      "schema": {
+        "title": "UsernameClaim",
+        "type": "object",
+        "properties": {
+          "userId": { "type": "string" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["userId", "updatedAt"]
+      },
+      "description": "Global unique username ownership registry"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "EthioFitness",
+  "description": "Multilingual AI Calorie-Tracking, Nutrition & Fitness Android application powered by Firebase Auth, Cloud Firestore, and Gemini AI Logic.",
+  "requestFramePermissions": ["CAMERA"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

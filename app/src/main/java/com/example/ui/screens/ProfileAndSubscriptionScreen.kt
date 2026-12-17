@@ -1,0 +1,751 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LocalHospital
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.core.AppLanguage
+import com.example.core.EthioFitnessRules
+import com.example.core.EthioStrings
+import com.example.core.LocalizedStrings
+import com.example.core.SecurityEncryptionHelper
+import com.example.model.EffectiveSubscriptionInfo
+import com.example.model.EthioReminderAlarm
+import com.example.model.PlanTier
+import com.example.model.ReminderCategory
+import com.example.model.SubscriptionStatus
+import com.example.model.UserProfile
+import com.example.ui.components.TimeMakerAlarmsSection
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ProfileAndSubscriptionScreen(
+    strings: LocalizedStrings,
+    currentLanguage: AppLanguage,
+    profile: UserProfile,
+    subscriptionInfo: EffectiveSubscriptionInfo,
+    alarms: List<EthioReminderAlarm>,
+    isSaving: Boolean,
+    isRedeemingOtp: Boolean,
+    onLanguageSelected: (AppLanguage) -> Unit,
+    onUpdateProfile: (
+        fullName: String,
+        username: String,
+        phoneNumber: String,
+        age: Int,
+        gender: String,
+        weightKg: Double,
+        heightCm: Double,
+        fitnessGoal: String,
+        targetMuscleGroup: String?,
+        activityLevel: String,
+        preferredLanguage: AppLanguage
+    ) -> Unit,
+    onOpenMedicalModal: () -> Unit,
+    onRedeemOtp: (String) -> Unit,
+    onToggleAlarm: (Int) -> Unit,
+    onAddAlarm: (ReminderCategory, String, Int, Int) -> Unit,
+    onDeleteAlarm: (Int) -> Unit,
+    onOpenUpgradeModal: (PlanTier) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
+    var username by remember(profile.username, profile.email, profile.fullName) {
+        mutableStateOf(
+            profile.username.ifBlank {
+                EthioFitnessRules.suggestUsername(profile.email, profile.fullName)
+            }
+        )
+    }
+    var phoneNumber by remember(profile.phoneNumber) { mutableStateOf(profile.phoneNumber) }
+    var ageText by remember(profile.age) { mutableStateOf(profile.age.toString()) }
+    var weightText by remember(profile.weightKg) { mutableStateOf(profile.weightKg.toString()) }
+    var heightText by remember(profile.heightCm) { mutableStateOf(profile.heightCm.toString()) }
+    var gender by remember(profile.gender) { mutableStateOf(profile.gender) }
+    var fitnessGoal by remember(profile.fitnessGoal) { mutableStateOf(profile.fitnessGoal) }
+    var targetMuscleGroup by remember(profile.targetMuscleGroup) {
+        mutableStateOf(profile.targetMuscleGroup ?: "Abs")
+    }
+    var activityLevel by remember(profile.activityLevel) { mutableStateOf(profile.activityLevel) }
+    var otpInput by remember(profile.pendingOtpCode) {
+        mutableStateOf(
+            if (profile.pendingOtpUsed == false && !profile.pendingOtpCode.isNullOrBlank()) {
+                profile.pendingOtpCode
+            } else {
+                ""
+            }
+        )
+    }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val genderOptions = listOf("Male", "Female")
+    val goalOptions = EthioFitnessRules.GOAL_OPTIONS
+    val activityOptions = listOf("Sedentary", "Lightly Active", "Moderately Active", "Very Active")
+    val keystoreActive = remember(context) { SecurityEncryptionHelper.isKeystoreEncryptionActive(context) }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Text(strings.profileAndPlanTitle, style = MaterialTheme.typography.headlineLarge)
+            }
+
+            // Current Status Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WorkspacePremium,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = "${subscriptionInfo.planTier.label} • ${subscriptionInfo.status.label}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (subscriptionInfo.isPaidActive) {
+                                Text(
+                                    text = "${subscriptionInfo.daysRemaining}d left",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = when {
+                                subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM ->
+                                    "${subscriptionInfo.billingCycle.label} Premium active: Unlimited Scanner + Full 2.1 Minerals, Daily Meal Prep, 3D Video Courses & Unlimited Trainer AI."
+                                subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY ->
+                                    "${subscriptionInfo.billingCycle.label} Economy active: Food Scanner (${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit}), Full 2.1 Minerals & Limited Trainer AI (${subscriptionInfo.chatRemainingToday}/${subscriptionInfo.dailyChatLimit})."
+                                subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION ->
+                                    strings.pendingBannerDesc
+                                subscriptionInfo.status == SubscriptionStatus.EXPIRED ->
+                                    strings.expiredBannerDesc
+                                else ->
+                                    strings.freeBannerDesc
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // One-Time Admin OTP Activation Card (Backup Activation Flow)
+            item {
+                val hasReadyOtp = profile.pendingOtpUsed == false && !profile.pendingOtpCode.isNullOrBlank()
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (hasReadyOtp) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    border = BorderStroke(
+                        1.2.dp,
+                        if (hasReadyOtp) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = strings.otpBannerTitle,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = strings.otpBannerTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (hasReadyOtp) {
+                            Text(
+                                text = "Your 1-time OTP is ready: ${profile.pendingOtpCode} (${profile.pendingOtpPlanTier?.uppercase()} • ${profile.pendingOtpBillingCycle ?: "monthly"})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        OutlinedTextField(
+                            value = otpInput,
+                            onValueChange = { otpInput = it.uppercase() },
+                            label = { Text(strings.otpInputLabel) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("otp_activation_input")
+                        )
+                        Button(
+                            onClick = { onRedeemOtp(otpInput) },
+                            enabled = !isRedeemingOtp && otpInput.trim().length >= 4,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = Color(0xFF1F1300)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("activate_with_otp_button")
+                        ) {
+                            if (isRedeemingOtp) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(strings.activateWithOtpBtn, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Security & Encrypted Data Vault Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Security,
+                            contentDescription = strings.securityVaultTitle,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.securityVaultTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (keystoreActive) {
+                                    "${strings.securityVaultSubtitle} • Vault Active"
+                                } else {
+                                    strings.securityVaultSubtitle
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3-Tier Monthly & Annual Pricing Comparison Section
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(strings.comparePlansTitle, style = MaterialTheme.typography.titleLarge)
+
+                    TierComparisonCard(
+                        title = strings.freeTierTitle,
+                        subtitle = "0 ETB • Basic Start",
+                        isActive = subscriptionInfo.planTier == PlanTier.FREE && !subscriptionInfo.isPaidActive,
+                        accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        features = listOf(
+                            true to "Profile & Daily Calorie/Macro Target",
+                            true to "Daily Hydration Tracker & Time Maker Alarms",
+                            false to "AI Food Camera Scanner & 2.1 Minerals",
+                            false to "Gym Workouts, Video Courses & Trainer AI"
+                        ),
+                        ctaText = null,
+                        onSelect = {}
+                    )
+
+                    TierComparisonCard(
+                        title = strings.economyTierTitle,
+                        subtitle = "100 ETB/mo • 1,000 ETB/yr (Save 200 ETB!)",
+                        isActive = subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        features = listOf(
+                            true to "AI Food Camera Scanner (5 scans/day)",
+                            true to "2.1 Full Minerals, Sugar, Sodium & Vitamins by Gram",
+                            true to "Limited Gemini 'Trainer' Chatbot (5 msgs/day)",
+                            true to "Core Calorie, Macro Diary & Ethiopian Guide",
+                            false to "No Daily Meal Prep, Gym Workouts or Video Courses"
+                        ),
+                        ctaText = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY) {
+                            strings.currentPlanBadge
+                        } else {
+                            strings.chooseEconomy
+                        },
+                        onSelect = { onOpenUpgradeModal(PlanTier.ECONOMY) }
+                    )
+
+                    TierComparisonCard(
+                        title = strings.premiumTierTitle,
+                        subtitle = "300 ETB/mo • 3,200 ETB/yr (Save 400 ETB!)",
+                        isActive = subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM,
+                        accentColor = MaterialTheme.colorScheme.secondary,
+                        features = listOf(
+                            true to "Unlimited AI Food Camera + Full 2.1 Nutrients by Gram",
+                            true to "AI Daily Meal Plan & Gram Prep (Ethiopian Budget & Medical)",
+                            true to "3D Video Training Courses + Gain Height & Target Muscle",
+                            true to "Unlimited 24/7 Gemini 'Trainer' AI & 7-Day Analytics"
+                        ),
+                        ctaText = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
+                            strings.currentPlanBadge
+                        } else {
+                            strings.choosePremium
+                        },
+                        onSelect = { onOpenUpgradeModal(PlanTier.PREMIUM) }
+                    )
+                }
+            }
+
+            // Medical Condition & Medications Card
+            item {
+                Surface(
+                    onClick = onOpenMedicalModal,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalHospital,
+                            contentDescription = strings.medicalTitle,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.medicalTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            val cond = profile.medicalCondition?.takeIf { it.isNotBlank() } ?: "None"
+                            val meds = profile.medications?.takeIf { it.isNotBlank() } ?: "None"
+                            Text(
+                                text = "Condition: $cond • Meds: $meds",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Time Maker Alarms Section
+            item {
+                TimeMakerAlarmsSection(
+                    strings = strings,
+                    alarms = alarms,
+                    onToggleAlarm = onToggleAlarm,
+                    onAddAlarm = onAddAlarm,
+                    onDeleteAlarm = onDeleteAlarm
+                )
+            }
+
+            // Editable Health & Language Profile
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(strings.healthSettingsTitle, style = MaterialTheme.typography.titleLarge)
+
+                        Text(strings.languageLabel, style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppLanguage.entries.forEach { lang ->
+                                FilterChip(
+                                    selected = currentLanguage == lang,
+                                    onClick = { onLanguageSelected(lang) },
+                                    label = { Text(lang.nativeLabel) }
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = fullName,
+                            onValueChange = { fullName = it },
+                            label = { Text(strings.fullNameLabel) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { raw ->
+                                username = raw.lowercase().replace(" ", "_").take(24)
+                            },
+                            label = { Text(strings.usernameLabel) },
+                            prefix = { Text("@") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_username_input")
+                        )
+                        OutlinedTextField(
+                            value = phoneNumber,
+                            onValueChange = { phoneNumber = it },
+                            label = { Text(strings.phoneLabel) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = profile.email,
+                            onValueChange = {},
+                            readOnly = true,
+                            enabled = false,
+                            label = { Text(strings.emailLabel) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = ageText,
+                                onValueChange = { ageText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text(strings.ageLabel) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = weightText,
+                                onValueChange = { weightText = it },
+                                label = { Text(strings.weightLabel) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = heightText,
+                                onValueChange = { heightText = it },
+                                label = { Text(strings.heightLabel) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Text(strings.genderLabel, style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            genderOptions.forEach { option ->
+                                val display = if (option == "Male") strings.genderMale else strings.genderFemale
+                                FilterChip(selected = gender == option, onClick = { gender = option }, label = { Text(display) })
+                            }
+                        }
+
+                        Text(strings.goalLabel, style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            goalOptions.forEach { option ->
+                                FilterChip(
+                                    selected = fitnessGoal == option,
+                                    onClick = { fitnessGoal = option },
+                                    label = { Text(EthioStrings.goalDisplay(option, strings)) }
+                                )
+                            }
+                        }
+
+                        if (fitnessGoal == "Muscle Gain") {
+                            Text(strings.targetMuscleLabel, style = MaterialTheme.typography.labelLarge)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                EthioFitnessRules.TARGET_MUSCLE_OPTIONS.forEach { muscle ->
+                                    FilterChip(
+                                        selected = targetMuscleGroup == muscle,
+                                        onClick = { targetMuscleGroup = muscle },
+                                        label = { Text(muscle) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(strings.activityLabel, style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            activityOptions.forEach { option ->
+                                FilterChip(
+                                    selected = activityLevel == option,
+                                    onClick = { activityLevel = option },
+                                    label = { Text(EthioStrings.activityDisplay(option, strings)) }
+                                )
+                            }
+                        }
+
+                        if (validationError != null) {
+                            Text(
+                                text = validationError.orEmpty(),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val normalizedPhone = EthioFitnessRules.normalizePhoneNumber(phoneNumber)
+                                val cleanUsername = EthioFitnessRules.normalizeUsername(username)
+                                val age = ageText.toIntOrNull()
+                                val weight = weightText.toDoubleOrNull()
+                                val height = heightText.toDoubleOrNull()
+                                validationError = when {
+                                    fullName.trim().length < 2 -> "Full name must be at least 2 characters."
+                                    !EthioFitnessRules.isValidUsername(cleanUsername) ->
+                                        "Username must be 3-24 characters (letters, numbers, or _)."
+                                    !EthioFitnessRules.isValidEthiopianPhone(normalizedPhone) ->
+                                        "Invalid Ethiopian phone (09XXXXXXXX or +2519XXXXXXXX)."
+                                    age == null || age !in 13..100 -> "Age must be 13-100."
+                                    weight == null || weight !in 25.0..350.0 -> "Weight must be 25-350 kg."
+                                    height == null || height !in 100.0..250.0 -> "Height must be 100-250 cm."
+                                    else -> null
+                                }
+                                if (validationError == null) {
+                                    onUpdateProfile(
+                                        fullName.trim(),
+                                        cleanUsername,
+                                        normalizedPhone,
+                                        age!!,
+                                        gender,
+                                        weight!!,
+                                        height!!,
+                                        fitnessGoal,
+                                        if (fitnessGoal == "Muscle Gain") targetMuscleGroup else null,
+                                        activityLevel,
+                                        currentLanguage
+                                    )
+                                }
+                            },
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("save_profile_changes_button")
+                        ) {
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Save, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(strings.saveProfileChanges)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sign Out Button
+            item {
+                OutlinedButton(
+                    onClick = onSignOut,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("sign_out_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.signOut)
+                }
+            }
+
+            item { Spacer(Modifier.height(72.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun TierComparisonCard(
+    title: String,
+    subtitle: String,
+    isActive: Boolean,
+    accentColor: Color,
+    features: List<Pair<Boolean, String>>,
+    ctaText: String?,
+    onSelect: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = if (isActive) 2.dp else 1.dp,
+            color = if (isActive) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(subtitle, style = MaterialTheme.typography.labelMedium, color = accentColor, fontWeight = FontWeight.Bold)
+                }
+                if (isActive) {
+                    Surface(
+                        color = accentColor.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = "ACTIVE",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            features.forEach { (included, label) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (included) Icons.Rounded.Check else Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = if (included) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (included) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (ctaText != null && !isActive) {
+                Button(
+                    onClick = onSelect,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = if (accentColor == MaterialTheme.colorScheme.secondary) Color(0xFF1F1300) else Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(ctaText, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}

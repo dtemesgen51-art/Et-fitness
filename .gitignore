@@ -11,6 +11,7 @@
 .kotlin
 local.properties
 *.aab
+!SCR/*.aab
 *-debug.log
 firestore-debug.log
 firebase-debug.log

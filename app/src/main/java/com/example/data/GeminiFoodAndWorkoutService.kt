@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import com.example.core.ApiTokenManager
 import com.example.core.AppLanguage
+import com.example.core.CustomAiProvider
 import com.example.model.ExerciseItem
 import com.example.model.FoodAnalysisResult
 import com.example.model.GeneratedDailyMealPlan
@@ -241,8 +242,9 @@ class GeminiFoodAndWorkoutService(
         """.trimIndent()
 
         val rawJson = runWithKeyOrFirebase(
-            restCall = { apiKey, model ->
+            restCall = { provider, apiKey, model ->
                 GeminiRestFallbackClient.generateJson(
+                    provider = provider,
                     apiKey = apiKey,
                     model = model,
                     prompt = "$promptText\n\n$restSchemaHint",
@@ -326,8 +328,9 @@ class GeminiFoodAndWorkoutService(
         """.trimIndent()
 
         val rawJson = runWithKeyOrFirebase(
-            restCall = { apiKey, model ->
+            restCall = { provider, apiKey, model ->
                 GeminiRestFallbackClient.generateJson(
+                    provider = provider,
                     apiKey = apiKey,
                     model = model,
                     prompt = "$promptText\n\n$restMealSchemaHint",
@@ -411,8 +414,9 @@ class GeminiFoodAndWorkoutService(
         """.trimIndent()
 
         val rawJson = runWithKeyOrFirebase(
-            restCall = { apiKey, model ->
+            restCall = { provider, apiKey, model ->
                 GeminiRestFallbackClient.generateJson(
+                    provider = provider,
                     apiKey = apiKey,
                     model = model,
                     prompt = "$promptText\n\n$restWorkoutSchemaHint",
@@ -475,8 +479,9 @@ class GeminiFoodAndWorkoutService(
         """.trimIndent()
 
         val result = runWithKeyOrFirebase(
-            restCall = { apiKey, model ->
+            restCall = { provider, apiKey, model ->
                 GeminiRestFallbackClient.generateText(
+                    provider = provider,
                     apiKey = apiKey,
                     model = model,
                     prompt = prompt,
@@ -534,8 +539,9 @@ class GeminiFoodAndWorkoutService(
         }
 
         val fullReply = runWithKeyOrFirebase(
-            restCall = { apiKey, model ->
+            restCall = { provider, apiKey, model ->
                 val reply = GeminiRestFallbackClient.generateText(
+                    provider = provider,
                     apiKey = apiKey,
                     model = model,
                     prompt = userQuestion,
@@ -581,8 +587,9 @@ class GeminiFoodAndWorkoutService(
         """.trimIndent()
 
         val result = runWithKeyOrFirebase(
-            restCall = { apiKey, model ->
+            restCall = { provider, apiKey, model ->
                 GeminiRestFallbackClient.generateText(
+                    provider = provider,
                     apiKey = apiKey,
                     model = model,
                     prompt = prompt,
@@ -644,17 +651,18 @@ class GeminiFoodAndWorkoutService(
     }
 
     private suspend fun <T> runWithKeyOrFirebase(
-        restCall: suspend (apiKey: String, model: String) -> T,
+        restCall: suspend (provider: CustomAiProvider, apiKey: String, model: String) -> T,
         firebaseCall: suspend () -> T
     ): T {
         val appCtx = context?.applicationContext
-        val savedKey = appCtx?.let { ApiTokenManager.getGeminiApiKey(it) }
-        val savedModel = appCtx?.let { ApiTokenManager.getPreferredModel(it) } ?: ApiTokenManager.DEFAULT_REST_MODEL
+        val savedKey = appCtx?.let { ApiTokenManager.getCustomApiKey(it) }
+        val savedProvider = appCtx?.let { ApiTokenManager.getActiveProvider(it) } ?: CustomAiProvider.GEMINI
+        val savedModel = appCtx?.let { ApiTokenManager.getPreferredModel(it) } ?: savedProvider.defaultModel
         val preferCustom = appCtx?.let { ApiTokenManager.isPreferCustomKey(it) } ?: false
 
         if (!savedKey.isNullOrBlank() && preferCustom) {
-            Log.i(TAG, "Using user-saved Gemini API key via REST ($savedModel).")
-            return restCall(savedKey, savedModel)
+            Log.i(TAG, "Using user-saved ${savedProvider.displayName} API key via REST ($savedModel).")
+            return restCall(savedProvider, savedKey, savedModel)
         }
 
         return try {
@@ -668,13 +676,13 @@ class GeminiFoodAndWorkoutService(
                 NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(lowerMsg)
 
             if (isAuthOrAppCheck && !savedKey.isNullOrBlank()) {
-                Log.w(TAG, "Firebase AI auth/App Check failed; automatically retrying with saved Gemini API key.", e)
-                return restCall(savedKey, savedModel)
+                Log.w(TAG, "Firebase AI auth/App Check failed; retrying with saved ${savedProvider.displayName} API key.", e)
+                return restCall(savedProvider, savedKey, savedModel)
             }
 
             if (isAuthOrAppCheck) {
                 throw IllegalStateException(
-                    "Firebase App Check token is invalid. Tap 'Add API Token' to enter a Gemini API key or App Check debug token.",
+                    "Firebase App Check token is invalid. Tap 'Add API Token' to add your Gemini, ChatGPT, or Claude API key.",
                     e
                 )
             }

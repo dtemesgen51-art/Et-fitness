@@ -101,6 +101,7 @@ import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WorkoutLog
 import com.example.ui.components.DailyMealPlanCard
+import com.example.ui.components.HomeWorkoutVideoLibrarySection
 import com.example.ui.components.TimeMakerAlarmsSection
 import com.example.ui.components.WeeklyReportCard
 import kotlin.math.roundToInt
@@ -707,6 +708,13 @@ fun DashboardScreen(
                         )
                     }
                 }
+            }
+
+            // Guided Workout Videos Library (organized & playable inside the main app)
+            item {
+                HomeWorkoutVideoLibrarySection(
+                    onOpenAllWorkouts = onOpenWorkouts
+                )
             }
 
             // Daily Meal Plan & Preparation by Gram (with Budget Tier & Medical adaptation)

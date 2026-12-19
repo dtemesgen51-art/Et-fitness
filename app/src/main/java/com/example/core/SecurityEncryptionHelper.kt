@@ -57,9 +57,18 @@ object SecurityEncryptionHelper {
     fun saveEncryptedString(context: Context, key: String, plainText: String) {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val encrypted = encrypt(plainText, appCtx)
+        var encrypted = encrypt(plainText, appCtx)
         if (encrypted != null) {
-            prefs.edit().putString(key, encrypted).apply()
+            prefs.edit().putString(key, encrypted).commit()
+            // Verify round-trip readback immediately so Keystore quirks never silently drop a saved token.
+            if (decrypt(encrypted, appCtx) == plainText) {
+                return
+            }
+            Log.w(TAG, "Keystore round-trip mismatch; re-encrypting with app-private AES-256 fallback.")
+        }
+        encrypted = encryptWithFallbackKey(plainText, appCtx)
+        if (encrypted != null) {
+            prefs.edit().putString(key, encrypted).commit()
         }
     }
 

@@ -1,9 +1,6 @@
 package com.example.ui.components
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -52,9 +49,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -84,10 +84,16 @@ fun VideoTrainingCoursesSection(
     onSelectGoalAndMuscle: (goal: String, muscle: String?) -> Unit,
     onGenerateSportClip: (VideoWorkoutCourse) -> Unit
 ) {
-    val context = LocalContext.current
     val view = LocalView.current
-    val courses = remember(currentGoal, selectedMuscle) {
-        VideoCourseCatalog.filterFor(currentGoal, selectedMuscle)
+    var selectedSectionFilter by remember { mutableStateOf<String?>(null) }
+    var activeVideoCourse by remember { mutableStateOf<VideoWorkoutCourse?>(null) }
+
+    val courses = remember(currentGoal, selectedMuscle, selectedSectionFilter) {
+        if (selectedSectionFilter != null) {
+            VideoCourseCatalog.bySection(selectedSectionFilter)
+        } else {
+            VideoCourseCatalog.filterFor(currentGoal, selectedMuscle)
+        }
     }
 
     Column(
@@ -165,15 +171,53 @@ fun VideoTrainingCoursesSection(
             }
         }
 
+        // Curated Section Filter Chips (all 4 organized categories)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = selectedSectionFilter == null,
+                onClick = {
+                    EthioHaptics.tap(view)
+                    selectedSectionFilter = null
+                },
+                label = { Text("Recommended (${VideoCourseCatalog.courses.size})") },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("workout_section_recommended")
+            )
+            VideoCourseCatalog.orderedSections.forEach { section ->
+                FilterChip(
+                    selected = selectedSectionFilter == section,
+                    onClick = {
+                        EthioHaptics.tap(view)
+                        selectedSectionFilter = section
+                    },
+                    label = { Text(VideoCourseCatalog.shortLabelForSection(section)) },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("workout_section_${section.lowercase().take(10).replace(" ", "_")}")
+                )
+            }
+        }
+
         courses.forEach { course ->
             VideoCourseCard(
                 strings = strings,
                 course = course,
                 sportClipGuideState = sportClipGuideState,
                 onGenerateSportClip = { onGenerateSportClip(course) },
-                onWatchYoutube = { openYoutubeCourseUrl(context, course.youtubeUrl) }
+                onWatchYoutube = { activeVideoCourse = course }
             )
         }
+    }
+
+    activeVideoCourse?.let { course ->
+        InAppWorkoutVideoPlayerModal(
+            course = course,
+            onDismiss = { activeVideoCourse = null }
+        )
     }
 }
 
@@ -208,7 +252,11 @@ private fun VideoCourseCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${course.targetMuscle} • ${course.durationLabel}",
+                        text = buildString {
+                            if (course.channelName.isNotBlank()) append("${course.channelName} • ")
+                            append(VideoCourseCatalog.shortLabelForSection(course.sectionCategory))
+                            append(" • ${course.durationLabel}")
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -240,32 +288,60 @@ private fun VideoCourseCard(
                 }
             }
 
-            // In-App Animated 3D Motion Guide Preview
-            Box(
+            // Real YouTube Thumbnail Preview — taps play right inside the app
+            Surface(
+                onClick = onWatchYoutube,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF0E1B16), Color(0xFF142820))
-                        ),
-                        RoundedCornerShape(16.dp)
-                    )
+                    .height(172.dp)
             ) {
-                AnimatedExerciseDemoCanvas(
-                    motionType = course.motionType,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    secondaryColor = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Text(
-                    text = strings.animatedDemoLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    YouTubeThumbnailImage(
+                        videoId = course.videoId,
+                        contentDescription = course.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x22000000), Color(0x99000000))
+                                )
+                            )
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(54.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play ${course.title}",
+                                tint = Color(0xFF1F1300),
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        color = Color(0xCC0D1B15),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = if (course.isShort) "YouTube Short • Tap to play" else "Tap to play in app",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
 
             Text(
@@ -329,7 +405,7 @@ private fun VideoCourseCard(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(strings.watchOnYoutube, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Play Video", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -427,16 +503,5 @@ fun AnimatedExerciseDemoCanvas(
                 drawCircle(secondaryColor, radius = 9.dp.toPx(), center = head)
             }
         }
-    }
-}
-
-private fun openYoutubeCourseUrl(context: Context, url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(intent)
-    } catch (_: Exception) {
-        Toast.makeText(context, "Unable to open YouTube right now.", Toast.LENGTH_SHORT).show()
     }
 }

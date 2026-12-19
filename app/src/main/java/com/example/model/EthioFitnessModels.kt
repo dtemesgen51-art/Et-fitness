@@ -230,7 +230,11 @@ data class VideoWorkoutCourse(
     val is3DGuided: Boolean,
     val youtubeUrl: String,
     val description: String,
-    val motionType: String
+    val motionType: String,
+    val channelName: String = "",
+    val sectionCategory: String = goalCategory,
+    val videoId: String = "",
+    val isShort: Boolean = false
 )
 
 @Keep

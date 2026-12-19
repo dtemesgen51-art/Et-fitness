@@ -823,16 +823,17 @@ private fun EthioFitnessMainShell(
     if (showApiTokenModal) {
         AiApiTokenModal(
             config = aiTokenConfig,
+            userEmail = viewModel.userEmail,
             isTesting = isTestingApiToken,
             statusMessage = apiTokenStatusMessage,
             statusIsError = apiTokenStatusIsError,
-            onTestAndSaveGeminiKey = { rawKey, preferCustom ->
-                viewModel.testAndSaveGeminiKey(rawKey, preferCustom)
+            onTestAndSaveApiKey = { provider, rawKey, preferCustom ->
+                viewModel.testAndSaveCustomApiKey(provider, rawKey, preferCustom)
             },
             onTogglePreferCustomKey = { preferCustom ->
                 viewModel.setPreferCustomApiKey(preferCustom)
             },
-            onClearGeminiKey = { viewModel.clearGeminiApiKey() },
+            onClearCustomKey = { viewModel.clearCustomApiKey() },
             onSaveDebugToken = { token -> viewModel.saveAppCheckDebugToken(token) },
             onClearDebugToken = { viewModel.clearAppCheckDebugToken() },
             onDismiss = { viewModel.dismissApiTokenModal() }

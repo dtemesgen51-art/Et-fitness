@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.AiTokenConfig
 import com.example.core.ApiTokenManager
 import com.example.core.AppLanguage
+import com.example.core.CustomAiProvider
 import com.example.core.EthioAlarmScheduler
 import com.example.core.EthioFitnessRules
 import com.example.core.EthioNotificationHelper
@@ -393,30 +394,40 @@ class EthioFitnessViewModel(
         _showApiTokenModal.value = false
     }
 
-    fun testAndSaveGeminiKey(rawKey: String, preferCustom: Boolean) {
-        val cleanKey = rawKey.trim()
+    fun testAndSaveCustomApiKey(
+        selectedProvider: CustomAiProvider,
+        rawKey: String,
+        preferCustom: Boolean
+    ) {
+        val cleanKey = ApiTokenManager.sanitizeApiKey(rawKey)
         if (cleanKey.isEmpty() || _isTestingApiToken.value) return
         viewModelScope.launch {
             _isTestingApiToken.value = true
             _apiTokenStatusMessage.value = null
             _apiTokenStatusIsError.value = false
-            val res = ApiTokenManager.testAndResolveGeminiKey(cleanKey)
+            val res = ApiTokenManager.testAndResolveKey(selectedProvider, cleanKey)
             _isTestingApiToken.value = false
-            res.onSuccess { resolvedModel ->
-                ApiTokenManager.saveGeminiApiKey(
+            res.onSuccess { (resolvedProvider, resolvedModel) ->
+                val savedOk = ApiTokenManager.saveCustomApiKey(
                     context = getApplication(),
+                    provider = resolvedProvider,
                     apiKey = cleanKey,
                     resolvedModel = resolvedModel,
                     preferCustomKey = preferCustom
                 )
                 _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-                _apiTokenStatusIsError.value = false
-                _apiTokenStatusMessage.value = "Connected & saved securely! Active model: $resolvedModel"
-                _trainerError.value = null
-                if (_scannerState.value is FoodScannerUiState.Error) {
-                    _scannerState.value = FoodScannerUiState.Idle
+                if (savedOk) {
+                    _apiTokenStatusIsError.value = false
+                    _apiTokenStatusMessage.value = "Connected & saved securely! ${resolvedProvider.displayName} model: $resolvedModel"
+                    _trainerError.value = null
+                    if (_scannerState.value is FoodScannerUiState.Error) {
+                        _scannerState.value = FoodScannerUiState.Idle
+                    }
+                    _actionMessage.value = "${resolvedProvider.displayName} API key verified and saved."
+                } else {
+                    _apiTokenStatusIsError.value = true
+                    _apiTokenStatusMessage.value = "Key verified, but device storage could not save it. Please try again."
                 }
-                _actionMessage.value = "Gemini API key verified and saved."
             }.onFailure { err ->
                 _apiTokenStatusIsError.value = true
                 _apiTokenStatusMessage.value = err.localizedMessage ?: "API key test failed."
@@ -429,11 +440,11 @@ class EthioFitnessViewModel(
         _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
     }
 
-    fun clearGeminiApiKey() {
-        ApiTokenManager.clearGeminiApiKey(getApplication())
+    fun clearCustomApiKey() {
+        ApiTokenManager.clearCustomApiKey(getApplication())
         _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
         _apiTokenStatusIsError.value = false
-        _apiTokenStatusMessage.value = "Saved Gemini API key removed. Using default Firebase AI."
+        _apiTokenStatusMessage.value = "Saved API key removed. Using default Firebase AI."
     }
 
     fun saveAppCheckDebugToken(rawToken: String) {

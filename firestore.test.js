@@ -440,3 +440,95 @@ test("Unique usernames registry allows owner claim/release and blocks stealing a
   );
 });
 
+test("Admin email check is case-insensitive, /admins/{uid} works, and admin can verify legacy incomplete user docs", async () => {
+  const past = new Date(Date.now() - 5000);
+  const future = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const legacyUid = "legacy_user_1";
+  const delegatedAdminUid = "delegated_admin_1";
+
+  // Seed legacy incomplete user doc (e.g. missing newer optional/profile fields), legacy verification request, and delegated admin doc
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminBypass = ctx.firestore();
+    await adminBypass.collection("users").doc(legacyUid).set({
+      userId: legacyUid,
+      fullName: "L", // shorter than strict minLength=2 on new profile creates
+      email: "legacy@example.com",
+      planTier: "free",
+      subscriptionStatus: "pending_verification",
+      createdAt: past,
+      updatedAt: past,
+    });
+    await adminBypass.collection("verification_requests").doc(legacyUid).set({
+      userId: legacyUid,
+      fullName: "Legacy User",
+      email: "legacy@example.com",
+      status: "pending_verification",
+      requestedPlanTier: "premium",
+      createdAt: past,
+      updatedAt: past,
+    });
+    await adminBypass.collection("admins").doc(delegatedAdminUid).set({
+      role: "admin",
+      grantedAt: past,
+    });
+  });
+
+  // Mixed-case verified admin email can list users and activate legacy user subscription
+  const mixedCaseAdminDb = testEnv.authenticatedContext("mixed_admin", {
+    email: "DaniTem077@Gmail.COM",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(mixedCaseAdminDb.collection("users").get());
+  await assertSucceeds(
+    mixedCaseAdminDb.collection("users").doc(legacyUid).update({
+      planTier: "premium",
+      billingCycle: "monthly",
+      subscriptionStatus: "active",
+      subscriptionStartDate: new Date(Date.now() - 1000),
+      subscriptionEndDate: future,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    mixedCaseAdminDb.collection("verification_requests").doc(legacyUid).update({
+      status: "approved",
+      requestedPlanTier: "premium",
+      requestedBillingCycle: "monthly",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Delegated admin in /admins/{uid} can read logs and issue OTP on legacy user doc
+  const delegatedAdminDb = testEnv.authenticatedContext(delegatedAdminUid, {
+    email: "helper@example.com",
+    email_verified: true,
+  }).firestore();
+  await assertSucceeds(delegatedAdminDb.collection("users").doc(legacyUid).collection("meal_logs").get());
+  await assertSucceeds(
+    delegatedAdminDb.collection("users").doc(legacyUid).update({
+      pendingOtpCode: "EF-123456",
+      pendingOtpPlanTier: "economy",
+      pendingOtpBillingCycle: "annual",
+      pendingOtpUsed: false,
+      pendingOtpCreatedAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Non-admin user is still strictly blocked from listing or activating legacy user
+  const regularDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+  await assertFails(regularDb.collection("users").get());
+  await assertFails(
+    regularDb.collection("users").doc(legacyUid).update({
+      planTier: "premium",
+      subscriptionStatus: "active",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+

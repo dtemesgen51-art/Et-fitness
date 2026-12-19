@@ -10,7 +10,9 @@ import com.example.core.EthioAlarmScheduler
 import com.example.core.EthioFitnessRules
 import com.example.core.EthioNotificationHelper
 import com.example.core.LanguagePreferences
+import com.example.core.OfflineMealPlanCache
 import com.example.core.SecurityEncryptionHelper
+import com.example.data.AdminUserActivitySummary
 import com.example.data.EthioFitnessRepository
 import com.example.data.GeminiFoodAndWorkoutService
 import com.example.model.BillingCycle
@@ -81,7 +83,9 @@ class EthioFitnessViewModel(
     private val _workoutGenState = MutableStateFlow<WorkoutGenerationState>(WorkoutGenerationState.Idle)
     val workoutGenState: StateFlow<WorkoutGenerationState> = _workoutGenState.asStateFlow()
 
-    private val _dailyMealPlanState = MutableStateFlow<UiState<GeneratedDailyMealPlan>?>(null)
+    private val _dailyMealPlanState = MutableStateFlow<UiState<GeneratedDailyMealPlan>?>(
+        OfflineMealPlanCache.load(application, currentUserId)?.let { UiState.Success(it) }
+    )
     val dailyMealPlanState: StateFlow<UiState<GeneratedDailyMealPlan>?> = _dailyMealPlanState.asStateFlow()
 
     private val _sportClipGuideState = MutableStateFlow<UiState<Pair<String, String>>?>(null)
@@ -152,6 +156,9 @@ class EthioFitnessViewModel(
 
     private val _lastGeneratedOtpResult = MutableStateFlow<Pair<String, String>?>(null)
     val lastGeneratedOtpResult: StateFlow<Pair<String, String>?> = _lastGeneratedOtpResult.asStateFlow()
+
+    private val _adminUserActivitySummaries = MutableStateFlow<Map<String, AdminUserActivitySummary>>(emptyMap())
+    val adminUserActivitySummaries: StateFlow<Map<String, AdminUserActivitySummary>> = _adminUserActivitySummaries.asStateFlow()
 
     private var hasTriggeredAutoExpire = false
     private var lastFirestoreLanguage: String? = null
@@ -470,8 +477,7 @@ class EthioFitnessViewModel(
             _isSubmittingPayment.value = false
             result.onSuccess {
                 hasTriggeredAutoExpire = false
-                _showUpgradeModal.value = false
-                _actionMessage.value = "Request saved! Opening @Ethiofitnesset on Telegram with your receipt."
+                _actionMessage.value = "Request saved! Opening @Ethiofitnesset on Telegram."
                 onRedirectToTelegram()
             }.onFailure { err ->
                 _actionMessage.value = err.localizedMessage ?: "Could not submit verification request."
@@ -574,14 +580,21 @@ class EthioFitnessViewModel(
             _dailyMealPlanState.value = UiState.Loading
             try {
                 val plan = aiService.generateDailyMealPlan(profile, budgetTier, _currentLanguage.value)
+                OfflineMealPlanCache.save(getApplication(), currentUserId, plan)
                 _dailyMealPlanState.value = UiState.Success(plan)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Daily meal plan failed", e)
-                _dailyMealPlanState.value = UiState.Error(
-                    e.localizedMessage ?: "Could not generate daily meal plan."
-                )
+                val cached = OfflineMealPlanCache.load(getApplication(), currentUserId)
+                if (cached != null) {
+                    _dailyMealPlanState.value = UiState.Success(cached)
+                    _actionMessage.value = "Offline mode: showing your last saved nutrition plan."
+                } else {
+                    _dailyMealPlanState.value = UiState.Error(
+                        e.localizedMessage ?: "Could not generate daily meal plan."
+                    )
+                }
             }
         }
     }
@@ -871,6 +884,18 @@ class EthioFitnessViewModel(
             }.onFailure { err ->
                 _actionMessage.value = err.localizedMessage ?: "Failed to generate OTP."
             }
+        }
+    }
+
+    fun adminLoadUserActivity(targetUserId: String) {
+        viewModelScope.launch {
+            repository.adminFetchUserActivitySummary(targetUserId)
+                .onSuccess { summary ->
+                    _adminUserActivitySummaries.value = _adminUserActivitySummaries.value + (targetUserId to summary)
+                }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "Could not load user activity logs."
+                }
         }
     }
 

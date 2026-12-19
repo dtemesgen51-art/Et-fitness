@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Check
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,6 +73,8 @@ import com.example.core.LocalizedStrings
 import com.example.model.BillingCycle
 import com.example.model.PlanTier
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 
 data class ReceiptAttachmentInfo(
@@ -78,7 +83,8 @@ data class ReceiptAttachmentInfo(
     val mimeType: String,
     val sizeBytes: Long,
     val previewBase64: String?,
-    val previewBitmap: Bitmap?
+    val previewBitmap: Bitmap?,
+    val shareUri: Uri? = null
 )
 
 @Composable
@@ -94,7 +100,8 @@ fun TelebirrUpgradeModal(
     onConfirmPaidAndVerify: (
         tier: PlanTier,
         cycle: BillingCycle,
-        receipt: ReceiptAttachmentInfo?
+        receipt: ReceiptAttachmentInfo?,
+        onSaved: () -> Unit
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -106,6 +113,7 @@ fun TelebirrUpgradeModal(
     var selectedCycle by remember { mutableStateOf(BillingCycle.MONTHLY) }
     var copiedJustNow by remember { mutableStateOf(false) }
     var showReceiptUploadStep by remember { mutableStateOf(false) }
+    var showTelegramHandoffStep by remember { mutableStateOf(false) }
     var attachedReceipt by remember { mutableStateOf<ReceiptAttachmentInfo?>(null) }
     var attachmentError by remember { mutableStateOf<String?>(null) }
 
@@ -134,21 +142,37 @@ fun TelebirrUpgradeModal(
         shape = RoundedCornerShape(24.dp),
         icon = {
             Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
+                color = if (showTelegramHandoffStep) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                },
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.size(52.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.WorkspacePremium,
+                    imageVector = if (showTelegramHandoffStep) {
+                        Icons.Rounded.CheckCircle
+                    } else {
+                        Icons.Rounded.WorkspacePremium
+                    },
                     contentDescription = strings.comparePlansTitle,
-                    tint = MaterialTheme.colorScheme.secondary,
+                    tint = if (showTelegramHandoffStep) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
                     modifier = Modifier.padding(12.dp)
                 )
             }
         },
         title = {
             Text(
-                text = if (showReceiptUploadStep) strings.uploadReceiptTitle else strings.comparePlansTitle,
+                text = when {
+                    showTelegramHandoffStep -> "Send Receipt to @Ethiofitnesset"
+                    showReceiptUploadStep -> strings.uploadReceiptTitle
+                    else -> strings.comparePlansTitle
+                },
                 style = MaterialTheme.typography.headlineMedium
             )
         },
@@ -157,7 +181,104 @@ fun TelebirrUpgradeModal(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (!showReceiptUploadStep) {
+                if (showTelegramHandoffStep) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Verification Request Saved!",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "${selectedTier.label} (${selectedCycle.label}) • $selectedPriceEtb ETB",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Your payment details are copied. Tap below to share your screenshot in Telegram or open @Ethiofitnesset directly.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            shareReceiptToTelegram(
+                                context = context,
+                                receipt = attachedReceipt,
+                                tier = selectedTier,
+                                cycle = selectedCycle,
+                                userEmail = userEmail,
+                                userPhone = userPhone,
+                                userUsername = userUsername
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("handoff_share_screenshot_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share Screenshot to Telegram", fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val note = buildTelegramVerificationNote(
+                                tier = selectedTier,
+                                cycle = selectedCycle,
+                                userEmail = userEmail,
+                                userPhone = userPhone,
+                                userUsername = userUsername
+                            )
+                            openTelegramVerificationLink(context, note)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("handoff_open_channel_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open @Ethiofitnesset Chat", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val note = buildTelegramVerificationNote(
+                                tier = selectedTier,
+                                cycle = selectedCycle,
+                                userEmail = userEmail,
+                                userPhone = userPhone,
+                                userUsername = userUsername
+                            )
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cb.setPrimaryClip(ClipData.newPlainText("EthioFitness Verification Details", note))
+                            Toast.makeText(context, "Verification details copied!", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("handoff_copy_details_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Copy Details")
+                    }
+                } else if (!showReceiptUploadStep) {
                     // Billing Cycle Switcher (Monthly vs Annual with Savings)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -470,80 +591,123 @@ fun TelebirrUpgradeModal(
             }
         },
         confirmButton = {
-            if (!showReceiptUploadStep) {
-                Button(
-                    onClick = { showReceiptUploadStep = true },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("i_have_paid_verify_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.iHavePaidVerify)
-                }
-            } else {
-                Button(
-                    onClick = {
-                        onConfirmPaidAndVerify(selectedTier, selectedCycle, attachedReceipt)
-                    },
-                    enabled = !isSubmitting,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = Color(0xFF1F1300)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("continue_to_telegram_button")
-                ) {
-                    if (isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = Color(0xFF1F1300),
-                            strokeWidth = 2.dp
-                        )
+            when {
+                showTelegramHandoffStep -> {
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("handoff_done_button")
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(strings.submitting)
-                    } else {
+                        Text("Done", fontWeight = FontWeight.Bold)
+                    }
+                }
+                !showReceiptUploadStep -> {
+                    Button(
+                        onClick = { showReceiptUploadStep = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("i_have_paid_verify_button")
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(strings.continueToTelegram, fontWeight = FontWeight.Bold)
+                        Text(strings.iHavePaidVerify)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = {
+                            onConfirmPaidAndVerify(selectedTier, selectedCycle, attachedReceipt) {
+                                showTelegramHandoffStep = true
+                                shareReceiptToTelegram(
+                                    context = context,
+                                    receipt = attachedReceipt,
+                                    tier = selectedTier,
+                                    cycle = selectedCycle,
+                                    userEmail = userEmail,
+                                    userPhone = userPhone,
+                                    userUsername = userUsername
+                                )
+                            }
+                        },
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = Color(0xFF1F1300)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("continue_to_telegram_button")
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color(0xFF1F1300),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.submitting)
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.continueToTelegram, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         },
         dismissButton = {
-            if (showReceiptUploadStep) {
-                TextButton(
-                    onClick = { showReceiptUploadStep = false },
-                    enabled = !isSubmitting
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Back")
+            when {
+                showTelegramHandoffStep -> {
+                    TextButton(
+                        onClick = {
+                            showTelegramHandoffStep = false
+                            showReceiptUploadStep = true
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Back")
+                    }
                 }
-            } else {
-                TextButton(
-                    onClick = onDismiss,
-                    enabled = !isSubmitting,
-                    modifier = Modifier.testTag("dismiss_upgrade_modal_button")
-                ) {
-                    Text(strings.close)
+                showReceiptUploadStep -> {
+                    TextButton(
+                        onClick = { showReceiptUploadStep = false },
+                        enabled = !isSubmitting
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Back")
+                    }
+                }
+                else -> {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSubmitting,
+                        modifier = Modifier.testTag("dismiss_upgrade_modal_button")
+                    ) {
+                        Text(strings.close)
+                    }
                 }
             }
         }
@@ -734,18 +898,107 @@ private fun readReceiptAttachment(context: Context, uri: Uri): ReceiptAttachment
                 previewB64 = encoded
             }
         }
+        val shareableUri = copyReceiptToSharedCache(context, uri, fileName, mime)
         ReceiptAttachmentInfo(
             uri = uri,
             fileName = fileName,
             mimeType = mime,
             sizeBytes = sizeBytes,
             previewBase64 = previewB64,
-            previewBitmap = previewBitmap
+            previewBitmap = previewBitmap,
+            shareUri = shareableUri
         )
     } catch (_: Exception) {
         null
     }
 }
+
+private fun copyReceiptToSharedCache(
+    context: Context,
+    sourceUri: Uri,
+    originalName: String,
+    mimeType: String
+): Uri? {
+    return try {
+        val sharedDir = File(context.cacheDir, "shared_receipts")
+        if (!sharedDir.exists()) sharedDir.mkdirs()
+
+        // Clean stale cached receipts older than 24 hours
+        val cutoffMs = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        sharedDir.listFiles()?.forEach { file ->
+            if (file.lastModified() < cutoffMs) file.delete()
+        }
+
+        val sanitizedBase = originalName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .take(64)
+            .ifBlank { "telebirr_receipt" }
+        val ext = when {
+            sanitizedBase.contains('.') -> ""
+            mimeType.contains("png", ignoreCase = true) -> ".png"
+            mimeType.contains("webp", ignoreCase = true) -> ".webp"
+            mimeType.contains("pdf", ignoreCase = true) -> ".pdf"
+            else -> ".jpg"
+        }
+        val destFile = File(sharedDir, "receipt_${System.currentTimeMillis()}_$sanitizedBase$ext")
+        val canonicalDir = sharedDir.canonicalPath + File.separator
+        if (!destFile.canonicalPath.startsWith(canonicalDir)) {
+            return null
+        }
+
+        var copiedBytes = 0L
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            FileOutputStream(destFile).use { output ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    copiedBytes += read
+                    if (copiedBytes > EthioFitnessRules.MAX_RECEIPT_SIZE_BYTES) {
+                        destFile.delete()
+                        return null
+                    }
+                    output.write(buffer, 0, read)
+                }
+            }
+        } ?: return null
+
+        if (copiedBytes <= 0L) {
+            destFile.delete()
+            return null
+        }
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", destFile)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun buildTelegramVerificationNote(
+    tier: PlanTier,
+    cycle: BillingCycle,
+    userEmail: String,
+    userPhone: String,
+    userUsername: String
+): String {
+    val priceEtb = EthioFitnessRules.priceEtbFor(tier, cycle)
+    val userLine = if (userUsername.isNotBlank()) "Username: @$userUsername\n" else ""
+    return "EthioFitness Subscription Verification\n" +
+        "Plan: ${tier.label} (${cycle.label}) - $priceEtb ETB\n" +
+        userLine +
+        "Email: $userEmail\n" +
+        "Phone: $userPhone\n" +
+        "Channel: ${EthioFitnessRules.TELEGRAM_VERIFY_HANDLE}"
+}
+
+private val TELEGRAM_PACKAGE_CANDIDATES = listOf(
+    "org.telegram.messenger",
+    "org.thunderdog.challegram",
+    "org.telegram.plus",
+    "org.telegram.messenger.web",
+    "uz.unnarsx.cherrygram"
+)
 
 fun shareReceiptToTelegram(
     context: Context,
@@ -756,48 +1009,68 @@ fun shareReceiptToTelegram(
     userPhone: String,
     userUsername: String = ""
 ) {
-    val priceEtb = EthioFitnessRules.priceEtbFor(tier, cycle)
-    val userLine = if (userUsername.isNotBlank()) "Username: @$userUsername\n" else ""
-    val verificationNote = "EthioFitness Subscription Verification\n" +
-        "Plan: ${tier.label} (${cycle.label}) - $priceEtb ETB\n" +
-        userLine +
-        "Email: $userEmail\n" +
-        "Phone: $userPhone\n" +
-        "Telegram: ${EthioFitnessRules.TELEGRAM_VERIFY_HANDLE}"
+    val verificationNote = buildTelegramVerificationNote(
+        tier = tier,
+        cycle = cycle,
+        userEmail = userEmail,
+        userPhone = userPhone,
+        userUsername = userUsername
+    )
 
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("EthioFitness Verification Details", verificationNote))
 
-    if (receipt != null) {
-        val shareClip = ClipData.newRawUri("Telebirr Receipt", receipt.uri)
-        val telegramIntent = Intent(Intent.ACTION_SEND).apply {
-            type = receipt.mimeType.ifBlank { "image/*" }
-            putExtra(Intent.EXTRA_STREAM, receipt.uri)
-            putExtra(Intent.EXTRA_TEXT, verificationNote)
-            clipData = shareClip
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            setPackage("org.telegram.messenger")
+    val targetUri = receipt?.shareUri ?: receipt?.uri
+    if (receipt != null && targetUri != null) {
+        val shareMime = receipt.mimeType.ifBlank { "image/*" }
+        val shareClip = ClipData.newRawUri("Telebirr Receipt", targetUri)
+        val pm = context.packageManager
+
+        val matchingTelegramPkg = TELEGRAM_PACKAGE_CANDIDATES.firstOrNull { pkg ->
+            val probe = Intent(Intent.ACTION_SEND).apply {
+                type = shareMime
+                setPackage(pkg)
+            }
+            pm.resolveActivity(probe, 0) != null
         }
-        try {
-            context.startActivity(telegramIntent)
-            return
-        } catch (_: Exception) {
-            val genericShare = Intent(Intent.ACTION_SEND).apply {
-                type = receipt.mimeType.ifBlank { "image/*" }
-                putExtra(Intent.EXTRA_STREAM, receipt.uri)
+
+        if (matchingTelegramPkg != null) {
+            val telegramIntent = Intent(Intent.ACTION_SEND).apply {
+                type = shareMime
+                putExtra(Intent.EXTRA_STREAM, targetUri)
                 putExtra(Intent.EXTRA_TEXT, verificationNote)
                 clipData = shareClip
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage(matchingTelegramPkg)
             }
             try {
-                val chooser = Intent.createChooser(genericShare, "Send Receipt to @Ethiofitnesset").apply {
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(chooser)
+                context.startActivity(telegramIntent)
+                Toast.makeText(
+                    context,
+                    "Select @Ethiofitnesset in Telegram to send your receipt.",
+                    Toast.LENGTH_LONG
+                ).show()
                 return
             } catch (_: Exception) {
-                // Fall through to URL link with prefilled message
+                // Fall through to generic share sheet
             }
+        }
+
+        val genericShare = Intent(Intent.ACTION_SEND).apply {
+            type = shareMime
+            putExtra(Intent.EXTRA_STREAM, targetUri)
+            putExtra(Intent.EXTRA_TEXT, verificationNote)
+            clipData = shareClip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            val chooser = Intent.createChooser(genericShare, "Send Receipt to @Ethiofitnesset").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            return
+        } catch (_: Exception) {
+            // Fall through to Telegram chat deep link
         }
     }
 
@@ -805,16 +1078,34 @@ fun shareReceiptToTelegram(
 }
 
 fun openTelegramVerificationLink(context: Context, prefillMessage: String? = null) {
-    val targetUrl = if (!prefillMessage.isNullOrBlank()) {
-        "${EthioFitnessRules.TELEGRAM_VERIFY_URL}?text=${Uri.encode(prefillMessage)}"
+    val handle = EthioFitnessRules.TELEGRAM_VERIFY_HANDLE.removePrefix("@")
+    val encodedText = if (!prefillMessage.isNullOrBlank()) Uri.encode(prefillMessage) else null
+    val tgDeepLink = if (encodedText != null) {
+        "tg://resolve?domain=$handle&text=$encodedText"
+    } else {
+        "tg://resolve?domain=$handle"
+    }
+    val webUrl = if (encodedText != null) {
+        "${EthioFitnessRules.TELEGRAM_VERIFY_URL}?text=$encodedText"
     } else {
         EthioFitnessRules.TELEGRAM_VERIFY_URL
     }
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+
+    try {
+        val tgIntent = Intent(Intent.ACTION_VIEW, Uri.parse(tgDeepLink)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(tgIntent)
+        return
+    } catch (_: Exception) {
+        // Fallback to https://t.me/Ethiofitnesset link
+    }
+
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
-        context.startActivity(intent)
+        context.startActivity(webIntent)
     } catch (_: Exception) {
         Toast.makeText(
             context,

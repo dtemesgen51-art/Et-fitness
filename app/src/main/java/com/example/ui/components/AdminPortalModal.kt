@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.core.EthioFitnessRules
 import com.example.core.LocalizedStrings
+import com.example.data.AdminUserActivitySummary
 import com.example.model.BillingCycle
 import com.example.model.PlanTier
 import com.example.model.UiState
@@ -99,6 +101,11 @@ fun AdminPortalModal(
     requestsState: UiState<List<VerificationRequest>>,
     isBusy: Boolean,
     lastGeneratedOtp: Pair<String, String>?,
+    currentUserEmail: String = "",
+    currentUserUid: String = "",
+    userActivitySummaries: Map<String, AdminUserActivitySummary> = emptyMap(),
+    onLoadUserActivity: (userId: String) -> Unit = {},
+    onSwitchAccount: () -> Unit = {},
     onUnlock: (String) -> Boolean,
     onLock: () -> Unit,
     onRefresh: () -> Unit,
@@ -283,7 +290,13 @@ fun AdminPortalModal(
                 if (selectedTab == 0) {
                     when (usersState) {
                         is UiState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                        is UiState.Error -> Text(usersState.message, color = MaterialTheme.colorScheme.error)
+                        is UiState.Error -> AdminAccessErrorCard(
+                            errorMessage = usersState.message,
+                            currentUserEmail = currentUserEmail,
+                            currentUserUid = currentUserUid,
+                            onRetry = onRefresh,
+                            onSwitchAccount = onSwitchAccount
+                        )
                         is UiState.Success -> {
                             val filtered = usersState.data.filter { u ->
                                 q.isEmpty() ||
@@ -300,58 +313,94 @@ fun AdminPortalModal(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(filtered, key = { it.userId.ifBlank { it.id } }) { u ->
+                                    val uidKey = u.userId.ifBlank { u.id }
+                                    val summary = userActivitySummaries[uidKey]
                                     Card(
                                         shape = RoundedCornerShape(16.dp),
                                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                     ) {
-                                        Row(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                val displayName = buildString {
-                                                    append(u.fullName.ifBlank { "Unnamed" })
-                                                    if (u.username.isNotBlank()) append(" (@${u.username})")
-                                                }
-                                                Text(displayName, fontWeight = FontWeight.Bold)
-                                                Text(u.phoneNumber, style = MaterialTheme.typography.bodyMedium)
-                                                Text(u.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(
-                                                    text = "${u.planTier.uppercase()} (${u.billingCycle ?: "monthly"}) • ${u.subscriptionStatus}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                if (!u.pendingOtpCode.isNullOrBlank() && u.pendingOtpUsed == false) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    val displayName = buildString {
+                                                        append(u.fullName.ifBlank { "Unnamed" })
+                                                        if (u.username.isNotBlank()) append(" (@${u.username})")
+                                                    }
+                                                    Text(displayName, fontWeight = FontWeight.Bold)
+                                                    Text(u.phoneNumber, style = MaterialTheme.typography.bodyMedium)
+                                                    Text(u.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     Text(
-                                                        text = "Pending OTP: ${u.pendingOtpCode}",
+                                                        text = "${u.planTier.uppercase()} (${u.billingCycle ?: "monthly"}) • ${u.subscriptionStatus}",
                                                         style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.secondary
+                                                        color = MaterialTheme.colorScheme.primary
                                                     )
+                                                    if (!u.pendingOtpCode.isNullOrBlank() && u.pendingOtpUsed == false) {
+                                                        Text(
+                                                            text = "Pending OTP: ${u.pendingOtpCode}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.secondary
+                                                        )
+                                                    }
+                                                }
+                                                Column(
+                                                    horizontalAlignment = Alignment.End,
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Button(
+                                                        onClick = {
+                                                            verifyTarget = AdminVerifyTarget(
+                                                                userId = uidKey,
+                                                                fullName = u.fullName,
+                                                                username = u.username,
+                                                                phoneNumber = u.phoneNumber,
+                                                                email = u.email,
+                                                                suggestedTier = PlanTier.fromRaw(u.requestedPlanTier).let {
+                                                                    if (it == PlanTier.ECONOMY) PlanTier.ECONOMY else PlanTier.PREMIUM
+                                                                },
+                                                                suggestedCycle = BillingCycle.fromRaw(u.requestedBillingCycle)
+                                                            )
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        modifier = Modifier
+                                                            .height(48.dp)
+                                                            .testTag("admin_verify_user_$uidKey")
+                                                    ) {
+                                                        Text("Verify")
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = { onLoadUserActivity(uidKey) },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        modifier = Modifier
+                                                            .height(48.dp)
+                                                            .testTag("admin_logs_user_$uidKey")
+                                                    ) {
+                                                        Text("Logs")
+                                                    }
                                                 }
                                             }
-                                            Button(
-                                                onClick = {
-                                                    verifyTarget = AdminVerifyTarget(
-                                                        userId = u.userId.ifBlank { u.id },
-                                                        fullName = u.fullName,
-                                                        username = u.username,
-                                                        phoneNumber = u.phoneNumber,
-                                                        email = u.email,
-                                                        suggestedTier = PlanTier.fromRaw(u.requestedPlanTier).let {
-                                                            if (it == PlanTier.ECONOMY) PlanTier.ECONOMY else PlanTier.PREMIUM
-                                                        },
-                                                        suggestedCycle = BillingCycle.fromRaw(u.requestedBillingCycle)
+                                            if (summary != null) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.surface
+                                                ) {
+                                                    Text(
+                                                        text = "Meals: ${summary.mealCount}${summary.latestMealName?.let { " (latest: $it)" } ?: ""} • " +
+                                                            "Workouts: ${summary.completedWorkouts}/${summary.workoutCount} done" +
+                                                            (summary.latestWorkoutTitle?.let { " ($it)" } ?: ""),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.fillMaxWidth().padding(8.dp)
                                                     )
-                                                },
-                                                shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier
-                                                    .height(48.dp)
-                                                    .testTag("admin_verify_user_${u.userId}")
-                                            ) {
-                                                Text("Verify")
+                                                }
                                             }
                                         }
                                     }
@@ -362,7 +411,13 @@ fun AdminPortalModal(
                 } else {
                     when (requestsState) {
                         is UiState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                        is UiState.Error -> Text(requestsState.message, color = MaterialTheme.colorScheme.error)
+                        is UiState.Error -> AdminAccessErrorCard(
+                            errorMessage = requestsState.message,
+                            currentUserEmail = currentUserEmail,
+                            currentUserUid = currentUserUid,
+                            onRetry = onRefresh,
+                            onSwitchAccount = onSwitchAccount
+                        )
                         is UiState.Success -> {
                             val filteredReqs = requestsState.data.filter { r ->
                                 q.isEmpty() ||
@@ -550,3 +605,116 @@ fun AdminPortalModal(
         )
     }
 }
+
+@Composable
+private fun AdminAccessErrorCard(
+    errorMessage: String,
+    currentUserEmail: String,
+    currentUserUid: String,
+    onRetry: () -> Unit,
+    onSwitchAccount: () -> Unit
+) {
+    val context = LocalContext.current
+    val isPermissionDenied = errorMessage.contains("PERMISSION_DENIED", ignoreCase = true) ||
+        errorMessage.contains("permission", ignoreCase = true)
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (isPermissionDenied) "Admin Access Denied" else "Unable to Load Admin Data",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                text = if (isPermissionDenied) {
+                    "Cloud security allows full user access only to the verified admin Google account " +
+                        "(danitem077@gmail.com) or an account listed under /admins/{uid} in Firebase Console."
+                } else {
+                    errorMessage
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            if (currentUserEmail.isNotBlank()) {
+                Text(
+                    text = "Signed in as: $currentUserEmail",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            if (currentUserUid.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "UID: ${currentUserUid.take(20)}…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cb.setPrimaryClip(ClipData.newPlainText("Admin UID", currentUserUid))
+                            Toast.makeText(context, "UID copied!", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("admin_copy_uid_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy UID",
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy UID", color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("admin_retry_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Retry")
+                }
+                Button(
+                    onClick = onSwitchAccount,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("admin_switch_account_button")
+                ) {
+                    Icon(Icons.Rounded.SwitchAccount, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Switch Account")
+                }
+            }
+        }
+    }
+}
+

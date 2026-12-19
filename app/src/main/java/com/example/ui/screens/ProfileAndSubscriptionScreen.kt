@@ -21,9 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.AppLanguage
+import com.example.core.AppThemeMode
 import com.example.core.EthioFitnessRules
 import com.example.core.EthioStrings
 import com.example.core.LocalizedStrings
@@ -95,7 +99,9 @@ fun ProfileAndSubscriptionScreen(
     onAddAlarm: (ReminderCategory, String, Int, Int) -> Unit,
     onDeleteAlarm: (Int) -> Unit,
     onOpenUpgradeModal: (PlanTier) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    themeMode: AppThemeMode = AppThemeMode.DARK,
+    onThemeModeSelected: (AppThemeMode) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
@@ -322,6 +328,76 @@ fun ProfileAndSubscriptionScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+
+            // Appearance (Dark / Light / System) Theme Switcher
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = when (themeMode) {
+                                    AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                                    AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                    AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                },
+                                contentDescription = "Appearance theme",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "Appearance / Theme",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Choose Dark, Light, or System display mode",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AppThemeMode.entries.forEach { mode ->
+                                val selected = mode == themeMode
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onThemeModeSelected(mode) },
+                                    label = { Text(mode.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = when (mode) {
+                                                AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                                                AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                                AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("theme_mode_${mode.wireValue}")
+                                )
+                            }
                         }
                     }
                 }

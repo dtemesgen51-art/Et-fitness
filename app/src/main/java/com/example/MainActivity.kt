@@ -27,18 +27,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -80,11 +85,14 @@ import androidx.navigation.compose.rememberNavController
 import com.example.auth.AuthScreen
 import com.example.auth.signOut
 import com.example.core.AppLanguage
+import com.example.core.AppThemeMode
 import com.example.core.EthioHaptics
 import com.example.core.EthioNotificationHelper
 import com.example.core.EthioStrings
 import com.example.core.LanguagePreferences
+import com.example.core.ThemePreferences
 import com.example.core.configureAppCheck
+import com.example.data.EthioFirestoreProvider
 import com.example.data.EthioFitnessRepository
 import com.example.data.GeminiFoodAndWorkoutService
 import com.example.model.EffectiveSubscriptionInfo
@@ -99,7 +107,6 @@ import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.MedicalConditionModal
 import com.example.ui.components.TelebirrUpgradeModal
 import com.example.ui.components.TrainerChatModal
-import com.example.ui.components.shareReceiptToTelegram
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FoodScannerScreen
 import com.example.ui.screens.OnboardingScreen
@@ -119,21 +126,38 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Configure Firebase App Check & Notification Channels
+        // Configure Firebase App Check, persistent Firestore offline cache & Notification Channels
         configureAppCheck(this, intent)
+        EthioFirestoreProvider.getDatabase(this)
         EthioNotificationHelper.ensureChannels(this)
 
         enableEdgeToEdge()
         setContent {
-            EthioFitnessTheme {
-                AppNavigation()
+            var themeMode by remember { mutableStateOf(ThemePreferences.loadThemeMode(this)) }
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
+            EthioFitnessTheme(darkTheme = darkTheme) {
+                AppNavigation(
+                    themeMode = themeMode,
+                    onThemeModeSelected = { nextMode ->
+                        themeMode = nextMode
+                        ThemePreferences.saveThemeMode(this, nextMode)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(
+    themeMode: AppThemeMode = AppThemeMode.DARK,
+    onThemeModeSelected: (AppThemeMode) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -185,6 +209,8 @@ fun AppNavigation() {
 
             AuthenticatedAppRoot(
                 viewModel = viewModel,
+                themeMode = themeMode,
+                onThemeModeSelected = onThemeModeSelected,
                 onSignOut = {
                     signOut(
                         credentialManager = credentialManager,
@@ -202,6 +228,8 @@ fun AppNavigation() {
 @Composable
 private fun AuthenticatedAppRoot(
     viewModel: EthioFitnessViewModel,
+    themeMode: AppThemeMode,
+    onThemeModeSelected: (AppThemeMode) -> Unit,
     onSignOut: () -> Unit
 ) {
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
@@ -312,6 +340,8 @@ private fun AuthenticatedAppRoot(
                     profile = profile,
                     subscriptionInfo = subscriptionInfo,
                     currentLanguage = currentLanguage,
+                    themeMode = themeMode,
+                    onThemeModeSelected = onThemeModeSelected,
                     snackbarHostState = snackbarHostState,
                     onSignOut = onSignOut
                 )
@@ -333,6 +363,8 @@ private fun EthioFitnessMainShell(
     profile: UserProfile,
     subscriptionInfo: EffectiveSubscriptionInfo,
     currentLanguage: AppLanguage,
+    themeMode: AppThemeMode,
+    onThemeModeSelected: (AppThemeMode) -> Unit,
     snackbarHostState: SnackbarHostState,
     onSignOut: () -> Unit
 ) {
@@ -370,6 +402,7 @@ private fun EthioFitnessMainShell(
     val adminRequestsState by viewModel.adminRequestsState.collectAsStateWithLifecycle()
     val isAdminBusy by viewModel.isAdminBusy.collectAsStateWithLifecycle()
     val lastGeneratedOtpResult by viewModel.lastGeneratedOtpResult.collectAsStateWithLifecycle()
+    val adminUserActivitySummaries by viewModel.adminUserActivitySummaries.collectAsStateWithLifecycle()
 
     var showMedicalModal by remember { mutableStateOf(false) }
     var showAdminModal by remember { mutableStateOf(false) }
@@ -410,6 +443,28 @@ private fun EthioFitnessMainShell(
                     onLanguageSelected = { viewModel.setLanguage(it) },
                     modifier = Modifier.statusBarsPadding(),
                     trailingContent = {
+                        IconButton(
+                            onClick = {
+                                EthioHaptics.tap(view)
+                                val next = when (themeMode) {
+                                    AppThemeMode.DARK -> AppThemeMode.LIGHT
+                                    AppThemeMode.LIGHT -> AppThemeMode.SYSTEM
+                                    AppThemeMode.SYSTEM -> AppThemeMode.DARK
+                                }
+                                onThemeModeSelected(next)
+                            },
+                            modifier = Modifier.testTag("theme_mode_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = when (themeMode) {
+                                    AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                                    AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                    AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                },
+                                contentDescription = "Switch display theme (${themeMode.label})",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         Surface(
                             onClick = { viewModel.openUpgradeModal() },
                             shape = RoundedCornerShape(50),
@@ -418,7 +473,7 @@ private fun EthioFitnessMainShell(
                             } else if (subscriptionInfo.isPaidActive) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                Color(0xFF2B3036)
+                                MaterialTheme.colorScheme.surfaceVariant
                             }
                         ) {
                             Text(
@@ -432,8 +487,10 @@ private fun EthioFitnessMainShell(
                                 fontWeight = FontWeight.Bold,
                                 color = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
                                     Color(0xFF1F1300)
+                                } else if (subscriptionInfo.isPaidActive) {
+                                    MaterialTheme.colorScheme.onPrimary
                                 } else {
-                                    Color.White
+                                    MaterialTheme.colorScheme.onSurface
                                 },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
@@ -647,7 +704,9 @@ private fun EthioFitnessMainShell(
                                 onAddAlarm = { cat, title, h, m -> viewModel.addAlarm(cat, title, h, m) },
                                 onDeleteAlarm = { viewModel.deleteAlarm(it) },
                                 onOpenUpgradeModal = { tier -> viewModel.openUpgradeModal(tier) },
-                                onSignOut = onSignOut
+                                onSignOut = onSignOut,
+                                themeMode = themeMode,
+                                onThemeModeSelected = onThemeModeSelected
                             )
                         }
                     }
@@ -666,7 +725,7 @@ private fun EthioFitnessMainShell(
             isSubmitting = isSubmittingPayment,
             isPendingVerification = subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION,
             onDismiss = { viewModel.dismissUpgradeModal() },
-            onConfirmPaidAndVerify = { chosenTier, chosenCycle, receipt ->
+            onConfirmPaidAndVerify = { chosenTier, chosenCycle, receipt, onSaved ->
                 viewModel.submitTelebirrVerification(
                     selectedTier = chosenTier,
                     billingCycle = chosenCycle,
@@ -675,15 +734,7 @@ private fun EthioFitnessMainShell(
                     receiptSizeBytes = receipt?.sizeBytes,
                     receiptPreviewBase64 = receipt?.previewBase64
                 ) {
-                    shareReceiptToTelegram(
-                        context = context,
-                        receipt = receipt,
-                        tier = chosenTier,
-                        cycle = chosenCycle,
-                        userEmail = profile.email,
-                        userPhone = profile.phoneNumber,
-                        userUsername = profile.username
-                    )
+                    onSaved()
                 }
             }
         )
@@ -727,6 +778,14 @@ private fun EthioFitnessMainShell(
             requestsState = adminRequestsState,
             isBusy = isAdminBusy,
             lastGeneratedOtp = lastGeneratedOtpResult,
+            currentUserEmail = viewModel.userEmail,
+            currentUserUid = viewModel.currentUserId,
+            userActivitySummaries = adminUserActivitySummaries,
+            onLoadUserActivity = { uid -> viewModel.adminLoadUserActivity(uid) },
+            onSwitchAccount = {
+                showAdminModal = false
+                onSignOut()
+            },
             onUnlock = { passcode -> viewModel.unlockAdmin(passcode) },
             onLock = { viewModel.lockAdmin() },
             onRefresh = { viewModel.refreshAdminData() },

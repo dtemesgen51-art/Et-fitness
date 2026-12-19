@@ -19,10 +19,12 @@ import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -31,8 +33,17 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.Date
+
+data class AdminUserActivitySummary(
+    val mealCount: Int,
+    val workoutCount: Int,
+    val completedWorkouts: Int,
+    val latestMealName: String?,
+    val latestWorkoutTitle: String?
+)
 
 class EthioFitnessRepository(
     private val db: FirebaseFirestore,
@@ -40,12 +51,44 @@ class EthioFitnessRepository(
     private val appContext: Context? = null
 ) {
     constructor(context: Context) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
+        db = EthioFirestoreProvider.getDatabase(context),
         auth = Firebase.auth,
         appContext = context.applicationContext
     )
+
+    private suspend fun awaitWriteOrQueueOffline(task: Task<Void>) {
+        if (EthioFirestoreProvider.isNetworkAvailable(appContext)) {
+            withTimeoutOrNull(10_000L) {
+                task.await()
+            }
+        }
+    }
+
+    private suspend fun getDocumentOfflineSafe(
+        docRef: com.google.firebase.firestore.DocumentReference
+    ): DocumentSnapshot? {
+        return if (EthioFirestoreProvider.isNetworkAvailable(appContext)) {
+            try {
+                withTimeoutOrNull(6_000L) {
+                    docRef.get().await()
+                } ?: docRef.get(Source.CACHE).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                try {
+                    docRef.get(Source.CACHE).await()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } else {
+            try {
+                docRef.get(Source.CACHE).await()
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
@@ -328,12 +371,14 @@ class EthioFitnessRepository(
             }
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "preferredLanguage" to normalized,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "preferredLanguage" to normalized,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -368,14 +413,16 @@ class EthioFitnessRepository(
             )
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "fitnessGoal" to newGoal.take(40),
-                    "targetMuscleGroup" to (targetMuscleGroup?.take(40) ?: ""),
-                    "dailyCalorieGoal" to newCalories,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "fitnessGoal" to newGoal.take(40),
+                        "targetMuscleGroup" to (targetMuscleGroup?.take(40) ?: ""),
+                        "dailyCalorieGoal" to newCalories,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -407,14 +454,16 @@ class EthioFitnessRepository(
 
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "medicalCondition" to cleanCondition,
-                    "medications" to cleanMeds,
-                    "mealBudgetTier" to mealBudgetTier.wireValue,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "medicalCondition" to cleanCondition,
+                        "medications" to cleanMeds,
+                        "mealBudgetTier" to mealBudgetTier.wireValue,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -436,13 +485,15 @@ class EthioFitnessRepository(
             docPath = docRef.path
             val base = if (currentDateKey == dateKey) currentGlasses else 0
             val next = (base + 1).coerceAtMost(40)
-            docRef.update(
-                mapOf(
-                    "waterGlassesToday" to next,
-                    "waterDateKey" to dateKey,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "waterGlassesToday" to next,
+                        "waterDateKey" to dateKey,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -464,13 +515,15 @@ class EthioFitnessRepository(
             docPath = docRef.path
             val base = if (currentDateKey == dateKey) currentCount else 0
             val next = (base + 1).coerceAtMost(500)
-            docRef.update(
-                mapOf(
-                    "dailyScanCount" to next,
-                    "dailyScanDateKey" to dateKey,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "dailyScanCount" to next,
+                        "dailyScanDateKey" to dateKey,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -492,13 +545,15 @@ class EthioFitnessRepository(
             docPath = docRef.path
             val base = if (currentDateKey == dateKey) currentCount else 0
             val next = (base + 1).coerceAtMost(500)
-            docRef.update(
-                mapOf(
-                    "dailyChatCount" to next,
-                    "dailyChatDateKey" to dateKey,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "dailyChatCount" to next,
+                        "dailyChatDateKey" to dateKey,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -549,25 +604,27 @@ class EthioFitnessRepository(
 
             val userRef = db.collection("users").document(uid)
             docPath = userRef.path
-            userRef.update(
-                mapOf(
-                    "subscriptionStatus" to "pending_verification",
-                    "requestedPlanTier" to selectedTier.wireValue,
-                    "requestedBillingCycle" to billingCycle.wireValue,
-                    "lastVerificationRequestAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                userRef.update(
+                    mapOf(
+                        "subscriptionStatus" to "pending_verification",
+                        "requestedPlanTier" to selectedTier.wireValue,
+                        "requestedBillingCycle" to billingCycle.wireValue,
+                        "lastVerificationRequestAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
 
             val reqRef = db.collection("verification_requests").document(uid)
             docPath = reqRef.path
-            val existing = reqRef.get().await()
+            val existing = getDocumentOfflineSafe(reqRef)
             val safeFileName = receiptFileName?.take(160)
             val safeMime = receiptMimeType?.take(80)
             val safeSize = receiptSizeBytes?.coerceIn(0L, EthioFitnessRules.MAX_RECEIPT_SIZE_BYTES)?.toInt()
             val safePreview = receiptPreviewBase64?.take(340000)
 
-            if (!existing.exists()) {
+            if (existing == null || !existing.exists()) {
                 val payload = mutableMapOf<String, Any?>(
                     "userId" to uid,
                     "fullName" to profile.fullName.ifBlank { "EthioFitness User" },
@@ -587,7 +644,7 @@ class EthioFitnessRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }.mapValues { it.value!! }
-                reqRef.set(payload).await()
+                awaitWriteOrQueueOffline(reqRef.set(payload))
             } else {
                 val payload = mutableMapOf<String, Any?>(
                     "fullName" to profile.fullName.ifBlank { "EthioFitness User" },
@@ -603,7 +660,7 @@ class EthioFitnessRepository(
                     "status" to "pending_verification",
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }.mapValues { it.value!! }
-                reqRef.update(payload).await()
+                awaitWriteOrQueueOffline(reqRef.update(payload))
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -776,6 +833,33 @@ class EthioFitnessRepository(
         }
     }
 
+    suspend fun adminFetchUserActivitySummary(targetUserId: String): Result<AdminUserActivitySummary> {
+        val docPath = "users/$targetUserId"
+        return try {
+            requireUserId()
+            val mealsSnap = db.collection("users").document(targetUserId).collection("meal_logs").get().await()
+            val workoutsSnap = db.collection("users").document(targetUserId).collection("workout_logs").get().await()
+            val meals = mealsSnap.toObjects(MealLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            val workouts = workoutsSnap.toObjects(WorkoutLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.dateKey }
+            Result.success(
+                AdminUserActivitySummary(
+                    mealCount = meals.size,
+                    workoutCount = workouts.size,
+                    completedWorkouts = workouts.count { it.completed },
+                    latestMealName = meals.firstOrNull()?.foodName,
+                    latestWorkoutTitle = workouts.firstOrNull()?.routineTitle
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun logMeal(
         analysis: FoodAnalysisResult,
         mealType: String,
@@ -807,7 +891,7 @@ class EthioFitnessRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            docRef.set(payload).await()
+            awaitWriteOrQueueOffline(docRef.set(payload))
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -824,7 +908,7 @@ class EthioFitnessRepository(
             require(mealId.isNotBlank()) { "Meal ID must not be blank." }
             val docRef = db.collection("users").document(uid).collection("meal_logs").document(mealId)
             docPath = docRef.path
-            docRef.delete().await()
+            awaitWriteOrQueueOffline(docRef.delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -846,9 +930,9 @@ class EthioFitnessRepository(
             require(exercises.isNotEmpty()) { "Workout must include at least one exercise." }
             val docRef = db.collection("users").document(uid).collection("workout_logs").document(dateKey)
             docPath = docRef.path
-            val existing = docRef.get().await()
+            val existing = getDocumentOfflineSafe(docRef)
             val exerciseMaps = exercises.take(30).map { it.toMap() }
-            if (!existing.exists()) {
+            if (existing == null || !existing.exists()) {
                 val payload = mapOf(
                     "userId" to uid,
                     "dateKey" to dateKey,
@@ -861,19 +945,21 @@ class EthioFitnessRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.set(payload).await()
+                awaitWriteOrQueueOffline(docRef.set(payload))
             } else {
-                docRef.update(
-                    mapOf(
-                        "routineTitle" to routineTitle.take(120),
-                        "focusArea" to focusArea.take(120),
-                        "exercises" to exerciseMaps,
-                        "completedExerciseIds" to emptyList<String>(),
-                        "totalExercises" to exerciseMaps.size,
-                        "completed" to false,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWriteOrQueueOffline(
+                    docRef.update(
+                        mapOf(
+                            "routineTitle" to routineTitle.take(120),
+                            "focusArea" to focusArea.take(120),
+                            "exercises" to exerciseMaps,
+                            "completedExerciseIds" to emptyList<String>(),
+                            "totalExercises" to exerciseMaps.size,
+                            "completed" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -903,23 +989,27 @@ class EthioFitnessRepository(
             val isNowAllCompleted = updatedIds.size >= totalExercises && totalExercises > 0
             val workoutRef = db.collection("users").document(uid).collection("workout_logs").document(dateKey)
             docPath = workoutRef.path
-            workoutRef.update(
-                mapOf(
-                    "completedExerciseIds" to updatedIds,
-                    "completed" to isNowAllCompleted,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWriteOrQueueOffline(
+                workoutRef.update(
+                    mapOf(
+                        "completedExerciseIds" to updatedIds,
+                        "completed" to isNowAllCompleted,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
 
             if (isNowAllCompleted && lastWorkoutDate != dateKey) {
                 val userRef = db.collection("users").document(uid)
-                userRef.update(
-                    mapOf(
-                        "workoutStreak" to (currentStreak + 1),
-                        "lastWorkoutDate" to dateKey,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWriteOrQueueOffline(
+                    userRef.update(
+                        mapOf(
+                            "workoutStreak" to (currentStreak + 1),
+                            "lastWorkoutDate" to dateKey,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

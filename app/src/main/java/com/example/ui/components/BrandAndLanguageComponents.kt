@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.AppLanguage
-import com.example.ui.theme.CharcoalBackground
 import com.example.ui.theme.EmeraldPrimary
 
 @Composable
@@ -76,10 +75,10 @@ fun EthioFitnessLogoMark(
 private fun EthioFitnessBrandWordmark() {
     Text(
         text = buildAnnotatedString {
-            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold)) {
                 append("Ethio")
             }
-            withStyle(SpanStyle(color = EmeraldPrimary, fontWeight = FontWeight.ExtraBold)) {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)) {
                 append("Fitness")
             }
         },
@@ -108,15 +107,15 @@ fun InstantLanguageSegmentedSwitcher(
         AppLanguage.entries.forEach { lang ->
             val isSelected = lang == currentLanguage
             val containerColor by animateColorAsState(
-                targetValue = if (isSelected) EmeraldPrimary else Color(0xFF1D2228),
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                 label = "lang_pill_bg_${lang.code}"
             )
             val borderColor by animateColorAsState(
-                targetValue = if (isSelected) EmeraldPrimary else Color(0xFF343B44),
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 label = "lang_pill_border_${lang.code}"
             )
             val textColor by animateColorAsState(
-                targetValue = if (isSelected) Color(0xFF062116) else Color(0xFFE5E7EB),
+                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 label = "lang_pill_text_${lang.code}"
             )
 
@@ -176,7 +175,7 @@ fun AppTopBrandBar(
     trailingContent: @Composable (RowScope.() -> Unit)? = null
 ) {
     Surface(
-        color = CharcoalBackground,
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 4.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -236,7 +235,7 @@ fun AppTopBrandBar(
                     }
 
                     Spacer(Modifier.height(6.dp))
-                    HorizontalDivider(thickness = 1.dp, color = Color(0xFF23272B))
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                     Spacer(Modifier.height(2.dp))
 
                     InstantLanguageSegmentedSwitcher(

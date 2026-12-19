@@ -29,25 +29,34 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email == 'danitem077@gmail.com' && request.auth.token.email_verified == true) ||
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'danitem077@gmail.com' &&
+          request.auth.token.email_verified == true
+        ) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function optStr(d, k, maxLen) {
-      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= maxLen);
+      let v = d.get(k, null);
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function optInt(d, k, minV, maxV) {
-      return !(k in d) || d[k] == null || (d[k] is int && d[k] >= minV && d[k] <= maxV);
+      let v = d.get(k, null);
+      return v == null || (v is int && v >= minV && v <= maxV);
     }
 
     function optTs(d, k) {
-      return !(k in d) || d[k] == null || d[k] is timestamp;
+      let v = d.get(k, null);
+      return v == null || v is timestamp;
     }
 
     function optInList(d, k, allowed) {
-      return !(k in d) || d[k] == null || (d[k] is string && d[k] in allowed);
+      let v = d.get(k, null);
+      return v == null || (v is string && v in allowed);
     }
 
     function isValidUserProfile(d) {
@@ -95,70 +104,65 @@ service cloud.firestore {
              d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
-    function isAllowedOwnerUserUpdate(d, e) {
-      let changed = d.diff(e).affectedKeys();
-      return
-        // Actions 1-4: Safe non-billing profile, goal, medical, budget, language, hydration, scan/chat quota & streak updates
-        (
-          changed.hasOnly([
-            'fullName', 'username', 'phoneNumber', 'age', 'gender', 'weightKg', 'heightCm',
-            'fitnessGoal', 'targetMuscleGroup', 'activityLevel',
-            'medicalCondition', 'medications', 'mealBudgetTier',
-            'preferredLanguage', 'dailyCalorieGoal', 'onboardingCompleted',
-            'waterGlassesToday', 'waterDateKey',
-            'dailyScanCount', 'dailyScanDateKey',
-            'dailyChatCount', 'dailyChatDateKey',
-            'workoutStreak', 'lastWorkoutDate', 'updatedAt'
-          ]) &&
-          isValidUserProfile(d)
-        ) ||
-        // Action 5: Submit Telebirr pending verification request
-        (
-          changed.hasOnly([
-            'subscriptionStatus', 'requestedPlanTier', 'requestedBillingCycle',
-            'lastVerificationRequestAt', 'updatedAt'
-          ]) &&
-          d.subscriptionStatus == 'pending_verification' &&
-          d.requestedPlanTier in ['economy', 'premium'] &&
-          optInList(d, 'requestedBillingCycle', ['monthly', 'annual']) &&
-          d.lastVerificationRequestAt is timestamp &&
-          d.lastVerificationRequestAt <= request.time &&
-          d.updatedAt is timestamp && d.updatedAt <= request.time
-        ) ||
-        // Action 6: Expiration auto-lock ONLY when subscriptionEndDate has passed
-        (
-          e.subscriptionStatus == 'active' &&
-          'subscriptionEndDate' in e && e.subscriptionEndDate is timestamp &&
-          request.time > e.subscriptionEndDate &&
-          changed.hasOnly(['subscriptionStatus', 'planTier', 'updatedAt']) &&
-          d.subscriptionStatus == 'expired' &&
-          d.planTier == 'free' &&
-          d.updatedAt is timestamp && d.updatedAt <= request.time
-        ) ||
-        // Action 7: One-time Admin OTP redemption
-        (
-          'pendingOtpCode' in e && e.pendingOtpCode is string &&
-          e.get('pendingOtpUsed', true) == false &&
-          e.get('pendingOtpPlanTier', '') in ['economy', 'premium'] &&
-          changed.hasOnly([
-            'planTier', 'billingCycle', 'subscriptionStatus',
-            'subscriptionStartDate', 'subscriptionEndDate',
-            'pendingOtpUsed', 'redeemedOtpCode', 'updatedAt'
-          ]) &&
-          d.redeemedOtpCode == e.pendingOtpCode &&
-          d.pendingOtpUsed == true &&
-          d.planTier == e.pendingOtpPlanTier &&
-          (
-            !('pendingOtpBillingCycle' in e) || e.pendingOtpBillingCycle == null ||
-            d.billingCycle == e.pendingOtpBillingCycle
-          ) &&
-          optInList(d, 'billingCycle', ['monthly', 'annual']) &&
-          d.subscriptionStatus == 'active' &&
-          d.subscriptionStartDate is timestamp &&
-          d.subscriptionEndDate is timestamp &&
-          d.subscriptionEndDate > request.time &&
-          d.updatedAt is timestamp && d.updatedAt <= request.time
-        );
+    function isValidOwnerSafeUpdate(d, e) {
+      return d.diff(e).affectedKeys().hasOnly([
+               'fullName', 'username', 'phoneNumber', 'age', 'gender', 'weightKg', 'heightCm',
+               'fitnessGoal', 'targetMuscleGroup', 'activityLevel',
+               'medicalCondition', 'medications', 'mealBudgetTier',
+               'preferredLanguage', 'dailyCalorieGoal', 'onboardingCompleted',
+               'waterGlassesToday', 'waterDateKey',
+               'dailyScanCount', 'dailyScanDateKey',
+               'dailyChatCount', 'dailyChatDateKey',
+               'workoutStreak', 'lastWorkoutDate', 'updatedAt'
+             ]) &&
+             isValidUserProfile(d);
+    }
+
+    function isValidOwnerVerificationPending(d, e) {
+      return d.diff(e).affectedKeys().hasOnly([
+               'subscriptionStatus', 'requestedPlanTier', 'requestedBillingCycle',
+               'lastVerificationRequestAt', 'updatedAt'
+             ]) &&
+             d.subscriptionStatus == 'pending_verification' &&
+             d.requestedPlanTier in ['economy', 'premium'] &&
+             optInList(d, 'requestedBillingCycle', ['monthly', 'annual']) &&
+             d.lastVerificationRequestAt is timestamp &&
+             d.lastVerificationRequestAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidOwnerExpiryLock(d, e) {
+      return e.subscriptionStatus == 'active' &&
+             e.get('subscriptionEndDate', null) is timestamp &&
+             request.time > e.subscriptionEndDate &&
+             d.diff(e).affectedKeys().hasOnly(['subscriptionStatus', 'planTier', 'updatedAt']) &&
+             d.subscriptionStatus == 'expired' &&
+             d.planTier == 'free' &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidOwnerOtpRedemption(d, e) {
+      return e.get('pendingOtpCode', null) is string &&
+             e.get('pendingOtpUsed', true) == false &&
+             e.get('pendingOtpPlanTier', '') in ['economy', 'premium'] &&
+             d.diff(e).affectedKeys().hasOnly([
+               'planTier', 'billingCycle', 'subscriptionStatus',
+               'subscriptionStartDate', 'subscriptionEndDate',
+               'pendingOtpUsed', 'redeemedOtpCode', 'updatedAt'
+             ]) &&
+             d.redeemedOtpCode == e.pendingOtpCode &&
+             d.pendingOtpUsed == true &&
+             d.planTier == e.pendingOtpPlanTier &&
+             (
+               e.get('pendingOtpBillingCycle', null) == null ||
+               d.billingCycle == e.pendingOtpBillingCycle
+             ) &&
+             optInList(d, 'billingCycle', ['monthly', 'annual']) &&
+             d.subscriptionStatus == 'active' &&
+             d.subscriptionStartDate is timestamp &&
+             d.subscriptionEndDate is timestamp &&
+             d.subscriptionEndDate > request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
     function isValidMealLog(data) {
@@ -217,6 +221,41 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidAdminUserUpdate(d, e) {
+      let changed = d.diff(e).affectedKeys();
+      return changed.hasOnly([
+               'planTier', 'billingCycle', 'subscriptionStatus',
+               'subscriptionStartDate', 'subscriptionEndDate',
+               'pendingOtpCode', 'pendingOtpPlanTier', 'pendingOtpBillingCycle',
+               'pendingOtpUsed', 'pendingOtpCreatedAt', 'redeemedOtpCode',
+               'requestedPlanTier', 'requestedBillingCycle',
+               'updatedAt'
+             ]) &&
+             optInList(d, 'planTier', ['free', 'economy', 'premium']) &&
+             optInList(d, 'billingCycle', ['monthly', 'annual']) &&
+             optInList(d, 'subscriptionStatus', ['free', 'pending_verification', 'active', 'expired']) &&
+             optTs(d, 'subscriptionStartDate') &&
+             optTs(d, 'subscriptionEndDate') &&
+             optStr(d, 'pendingOtpCode', 24) &&
+             optInList(d, 'pendingOtpPlanTier', ['economy', 'premium']) &&
+             optInList(d, 'pendingOtpBillingCycle', ['monthly', 'annual']) &&
+             (!('pendingOtpUsed' in d) || d.pendingOtpUsed == null || d.pendingOtpUsed is bool) &&
+             optTs(d, 'pendingOtpCreatedAt') &&
+             optStr(d, 'redeemedOtpCode', 24) &&
+             optInList(d, 'requestedPlanTier', ['economy', 'premium']) &&
+             optInList(d, 'requestedBillingCycle', ['monthly', 'annual']) &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidAdminVerificationUpdate(d, e) {
+      let changed = d.diff(e).affectedKeys();
+      return changed.hasOnly(['status', 'requestedPlanTier', 'requestedBillingCycle', 'updatedAt']) &&
+             d.status in ['pending_verification', 'approved', 'rejected'] &&
+             optInList(d, 'requestedPlanTier', ['economy', 'premium']) &&
+             optInList(d, 'requestedBillingCycle', ['monthly', 'annual']) &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -244,15 +283,36 @@ service cloud.firestore {
                        ]) &&
                        isValidUserProfile(incoming());
 
-      allow update: if isValidId(userId) &&
+      allow update: if isAdmin() &&
+                       isValidId(userId) &&
                        incoming().userId == existing().userId &&
-                       incoming().email == existing().email &&
-                       incoming().createdAt == existing().createdAt && (
-                         (isAdmin() && isValidUserProfile(incoming())) || (
-                           isOwner(userId) &&
-                           isAllowedOwnerUserUpdate(incoming(), existing())
-                         )
-                       );
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidAdminUserUpdate(incoming(), existing());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidOwnerSafeUpdate(incoming(), existing());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidOwnerVerificationPending(incoming(), existing());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidOwnerExpiryLock(incoming(), existing());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidOwnerOtpRedemption(incoming(), existing());
 
       allow delete: if false;
 
@@ -331,21 +391,24 @@ service cloud.firestore {
                        ]) &&
                        isValidVerificationRequest(incoming());
       allow update: if isValidId(userId) &&
-                       isValidVerificationRequest(incoming()) &&
+                       isAdmin() &&
                        incoming().userId == existing().userId &&
-                       incoming().email == existing().email &&
-                       incoming().createdAt == existing().createdAt && (
-                         isAdmin() || (
-                           isOwner(userId) &&
-                           incoming().status == 'pending_verification' &&
-                           incoming().requestedPlanTier in ['economy', 'premium'] &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'fullName', 'username', 'phoneNumber', 'requestedPlanTier', 'requestedBillingCycle',
-                             'amountEtb', 'receiptFileName', 'receiptMimeType',
-                             'receiptSizeBytes', 'receiptPreviewBase64', 'status', 'updatedAt'
-                           ])
-                         )
-                       );
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidAdminVerificationUpdate(incoming(), existing());
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().get('email', '') == existing().get('email', '') &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidVerificationRequest(incoming()) &&
+                       incoming().status == 'pending_verification' &&
+                       incoming().requestedPlanTier in ['economy', 'premium'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'username', 'phoneNumber', 'requestedPlanTier', 'requestedBillingCycle',
+                         'amountEtb', 'receiptFileName', 'receiptMimeType',
+                         'receiptSizeBytes', 'receiptPreviewBase64', 'status', 'updatedAt'
+                       ]);
       allow delete: if false;
     }
 

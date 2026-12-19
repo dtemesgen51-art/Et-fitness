@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.AiTokenConfig
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
 import com.example.core.EthioFitnessRules
@@ -101,7 +102,9 @@ fun ProfileAndSubscriptionScreen(
     onOpenUpgradeModal: (PlanTier) -> Unit,
     onSignOut: () -> Unit,
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    onThemeModeSelected: (AppThemeMode) -> Unit = {}
+    onThemeModeSelected: (AppThemeMode) -> Unit = {},
+    aiTokenConfig: AiTokenConfig = AiTokenConfig(),
+    onOpenApiTokenModal: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
@@ -328,6 +331,67 @@ fun ProfileAndSubscriptionScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+
+            // AI API Token & Key Card
+            item {
+                Card(
+                    onClick = onOpenApiTokenModal,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (aiTokenConfig.hasGeminiKey) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        if (aiTokenConfig.hasGeminiKey) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                        } else {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                        }
+                    ),
+                    modifier = Modifier.testTag("profile_api_token_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = "AI API Token",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AI API Token & Key",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Active: ${aiTokenConfig.activeEngineLabel}" +
+                                    if (aiTokenConfig.hasGeminiKey) " (${aiTokenConfig.maskedKey})" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenApiTokenModal,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("open_api_token_button")
+                        ) {
+                            Text(if (aiTokenConfig.hasGeminiKey || aiTokenConfig.hasDebugToken) "Manage" else "Add Key")
                         }
                     }
                 }

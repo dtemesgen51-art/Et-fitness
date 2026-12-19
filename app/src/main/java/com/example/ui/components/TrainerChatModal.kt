@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AssistChip
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +68,7 @@ fun TrainerChatModal(
     errorMessage: String?,
     onSendMessage: (String) -> Unit,
     onUpgradeToPlan: (PlanTier) -> Unit,
+    onOpenApiTokenModal: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -253,18 +256,43 @@ fun TrainerChatModal(
                 }
 
                 if (errorMessage != null) {
+                    val isTokenError = errorMessage.contains("App Check", ignoreCase = true) ||
+                        errorMessage.contains("API", ignoreCase = true) ||
+                        errorMessage.contains("403", ignoreCase = true) ||
+                        errorMessage.contains("401", ignoreCase = true)
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(
-                            text = errorMessage,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodyMedium,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp)
-                        )
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (isTokenError) {
+                                OutlinedButton(
+                                    onClick = onOpenApiTokenModal,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("trainer_add_api_token_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add API Token", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
 

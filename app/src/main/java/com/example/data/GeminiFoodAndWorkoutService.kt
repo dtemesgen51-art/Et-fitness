@@ -1,8 +1,10 @@
 package com.example.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
+import com.example.core.ApiTokenManager
 import com.example.core.AppLanguage
 import com.example.model.ExerciseItem
 import com.example.model.FoodAnalysisResult
@@ -52,7 +54,9 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
-class GeminiFoodAndWorkoutService {
+class GeminiFoodAndWorkoutService(
+    private val context: Context? = null
+) {
 
     private val foodResponseSchema = Schema.obj(
         properties = mapOf(
@@ -227,14 +231,36 @@ class GeminiFoodAndWorkoutService {
             text(promptText)
         }
 
-        val rawJson = runWithFallback(primaryFoodModel, fallbackFoodModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(inputContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val restSchemaHint = """
+            Return ONLY a JSON object with exact keys:
+            "foodName" (string), "portionSize" (string), "calories" (int),
+            "proteinGrams" (number), "carbsGrams" (number), "fatsGrams" (number),
+            "fiberGrams" (number), "sugarGrams" (number), "sodiumMg" (number),
+            "micronutrients" (string), "mineralsDetail" (string), "vitaminsDetail" (string),
+            "healthScore" (int 1-10), "dietaryAdvice" (string).
+        """.trimIndent()
+
+        val rawJson = runWithKeyOrFirebase(
+            restCall = { apiKey, model ->
+                GeminiRestFallbackClient.generateJson(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = "$promptText\n\n$restSchemaHint",
+                    bitmap = scaledBitmap,
+                    maxOutputTokens = 4096
+                )
+            },
+            firebaseCall = {
+                runWithFallback(primaryFoodModel, fallbackFoodModel) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(inputContent).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    buffer.toString()
+                }
             }
-            buffer.toString()
-        }
+        )
 
         if (rawJson.isBlank()) throw IllegalStateException("Gemini returned an empty nutrition analysis.")
         val json = extractJsonObject(rawJson)
@@ -291,14 +317,34 @@ class GeminiFoodAndWorkoutService {
             ${languageInstruction(language)}
         """.trimIndent()
 
-        val rawJson = runWithFallback(primaryMealPlanModel, fallbackMealPlanModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(promptText).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val restMealSchemaHint = """
+            Return ONLY a JSON object with exact keys:
+            "planTitle" (string), "budgetLabel" (string), "medicalGuidanceNote" (string),
+            "totalCalories" (int), "meals" (array of 4 objects: Breakfast, Lunch, Dinner, Snack,
+            each with "mealType", "dishName", "calories" int, "proteinGrams" int, "carbsGrams" int,
+            "fatsGrams" int, "ingredientsByGram" string array, "preparationSteps" string array).
+        """.trimIndent()
+
+        val rawJson = runWithKeyOrFirebase(
+            restCall = { apiKey, model ->
+                GeminiRestFallbackClient.generateJson(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = "$promptText\n\n$restMealSchemaHint",
+                    maxOutputTokens = 6144
+                )
+            },
+            firebaseCall = {
+                runWithFallback(primaryMealPlanModel, fallbackMealPlanModel) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(promptText).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    buffer.toString()
+                }
             }
-            buffer.toString()
-        }
+        )
         if (rawJson.isBlank()) throw IllegalStateException("Gemini returned an empty meal plan.")
         val json = extractJsonObject(rawJson)
         val mealsArray = json.optJSONArray("meals") ?: throw IllegalStateException("Meal plan missing meals array.")
@@ -357,14 +403,33 @@ class GeminiFoodAndWorkoutService {
             Include 5 to 6 practical exercises with exact sets (2-5), reps (e.g. "12 reps" or "45 sec"), targetMuscle, and restSeconds (30-120).
         """.trimIndent()
 
-        val rawJson = runWithFallback(primaryWorkoutModel, fallbackWorkoutModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(promptText).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val restWorkoutSchemaHint = """
+            Return ONLY a JSON object with exact keys:
+            "routineTitle" (string), "focusArea" (string),
+            "exercises" (array of 5-6 objects, each with "id" string, "name" string,
+            "targetMuscle" string, "sets" int 2-5, "reps" string, "restSeconds" int 30-120).
+        """.trimIndent()
+
+        val rawJson = runWithKeyOrFirebase(
+            restCall = { apiKey, model ->
+                GeminiRestFallbackClient.generateJson(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = "$promptText\n\n$restWorkoutSchemaHint",
+                    maxOutputTokens = 4096
+                )
+            },
+            firebaseCall = {
+                runWithFallback(primaryWorkoutModel, fallbackWorkoutModel) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(promptText).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    buffer.toString()
+                }
             }
-            buffer.toString()
-        }
+        )
 
         if (rawJson.isBlank()) throw IllegalStateException("Gemini returned an empty workout plan.")
         val json = extractJsonObject(rawJson)
@@ -409,14 +474,26 @@ class GeminiFoodAndWorkoutService {
             Keep it under 110 words so the user can scan it right next to the animated exercise demo.
         """.trimIndent()
 
-        val result = runWithFallback(primaryCoachModel, fallbackCoachModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val result = runWithKeyOrFirebase(
+            restCall = { apiKey, model ->
+                GeminiRestFallbackClient.generateText(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = prompt,
+                    maxOutputTokens = 1024
+                )
+            },
+            firebaseCall = {
+                runWithFallback(primaryCoachModel, fallbackCoachModel) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(prompt).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    buffer.toString()
+                }
             }
-            buffer.toString()
-        }
+        )
         if (result.isBlank()) throw IllegalStateException("Could not generate sport form guide.")
         return result
     }
@@ -452,18 +529,38 @@ class GeminiFoodAndWorkoutService {
             chatHistory.add(content(if (msg.isUser) "user" else "model") { text(msg.text) })
         }
 
-        val fullReply = runWithFallback(primaryCoachModel, fallbackCoachModel) { model ->
-            val chat = model.startChat(history = chatHistory)
-            val buffer = StringBuilder()
-            chat.sendMessageStream(userQuestion).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onPartialText(buffer.toString())
+        val restTurns = historyMessages.takeLast(8).map { msg ->
+            RestChatTurn(isUser = msg.isUser, text = msg.text)
+        }
+
+        val fullReply = runWithKeyOrFirebase(
+            restCall = { apiKey, model ->
+                val reply = GeminiRestFallbackClient.generateText(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = userQuestion,
+                    systemInstruction = systemBrief,
+                    historyTurns = restTurns,
+                    maxOutputTokens = 2048
+                )
+                onPartialText(reply)
+                reply
+            },
+            firebaseCall = {
+                runWithFallback(primaryCoachModel, fallbackCoachModel) { model ->
+                    val chat = model.startChat(history = chatHistory)
+                    val buffer = StringBuilder()
+                    chat.sendMessageStream(userQuestion).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            buffer.append(delta)
+                            onPartialText(buffer.toString())
+                        }
+                    }
+                    buffer.toString()
                 }
             }
-            buffer.toString()
-        }
+        )
         if (fullReply.isBlank()) throw IllegalStateException("Trainer returned an empty response.")
         return fullReply
     }
@@ -483,14 +580,26 @@ class GeminiFoodAndWorkoutService {
             Format as 3 concise bullet points with dish name, gram portion sizes, kcal & protein grams, and why it fits their goal and medical profile. Keep total response under 130 words.
         """.trimIndent()
 
-        val result = runWithFallback(primaryCoachModel, fallbackCoachModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val result = runWithKeyOrFirebase(
+            restCall = { apiKey, model ->
+                GeminiRestFallbackClient.generateText(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = prompt,
+                    maxOutputTokens = 1024
+                )
+            },
+            firebaseCall = {
+                runWithFallback(primaryCoachModel, fallbackCoachModel) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(prompt).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    buffer.toString()
+                }
             }
-            buffer.toString()
-        }
+        )
         if (result.isBlank()) throw IllegalStateException("Could not generate meal ideas.")
         return result
     }
@@ -532,6 +641,45 @@ class GeminiFoodAndWorkoutService {
                 TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
         }
         return false
+    }
+
+    private suspend fun <T> runWithKeyOrFirebase(
+        restCall: suspend (apiKey: String, model: String) -> T,
+        firebaseCall: suspend () -> T
+    ): T {
+        val appCtx = context?.applicationContext
+        val savedKey = appCtx?.let { ApiTokenManager.getGeminiApiKey(it) }
+        val savedModel = appCtx?.let { ApiTokenManager.getPreferredModel(it) } ?: ApiTokenManager.DEFAULT_REST_MODEL
+        val preferCustom = appCtx?.let { ApiTokenManager.isPreferCustomKey(it) } ?: false
+
+        if (!savedKey.isNullOrBlank() && preferCustom) {
+            Log.i(TAG, "Using user-saved Gemini API key via REST ($savedModel).")
+            return restCall(savedKey, savedModel)
+        }
+
+        return try {
+            firebaseCall()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val lowerMsg = e.message.orEmpty().lowercase()
+            val isAuthOrAppCheck = "app check" in lowerMsg ||
+                "attestation" in lowerMsg ||
+                NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(lowerMsg)
+
+            if (isAuthOrAppCheck && !savedKey.isNullOrBlank()) {
+                Log.w(TAG, "Firebase AI auth/App Check failed; automatically retrying with saved Gemini API key.", e)
+                return restCall(savedKey, savedModel)
+            }
+
+            if (isAuthOrAppCheck) {
+                throw IllegalStateException(
+                    "Firebase App Check token is invalid. Tap 'Add API Token' to enter a Gemini API key or App Check debug token.",
+                    e
+                )
+            }
+            throw e
+        }
     }
 
     private suspend fun <T> runWithFallback(

@@ -70,6 +70,12 @@ object SecurityEncryptionHelper {
         return decrypt(encoded, appCtx)
     }
 
+    fun removeEncryptedString(context: Context, key: String) {
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove(key).commit()
+    }
+
     fun saveEncryptedMedicalCache(
         context: Context,
         uid: String,

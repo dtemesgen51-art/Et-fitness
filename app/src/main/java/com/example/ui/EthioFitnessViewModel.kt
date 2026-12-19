@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.AiTokenConfig
+import com.example.core.ApiTokenManager
 import com.example.core.AppLanguage
 import com.example.core.EthioAlarmScheduler
 import com.example.core.EthioFitnessRules
@@ -140,6 +142,22 @@ class EthioFitnessViewModel(
 
     private val _smartMealIdeasState = MutableStateFlow<UiState<String>?>(null)
     val smartMealIdeasState: StateFlow<UiState<String>?> = _smartMealIdeasState.asStateFlow()
+
+    // On-device encrypted AI API Token & App Check Debug Token state
+    private val _aiTokenConfig = MutableStateFlow(ApiTokenManager.readConfig(application))
+    val aiTokenConfig: StateFlow<AiTokenConfig> = _aiTokenConfig.asStateFlow()
+
+    private val _showApiTokenModal = MutableStateFlow(false)
+    val showApiTokenModal: StateFlow<Boolean> = _showApiTokenModal.asStateFlow()
+
+    private val _isTestingApiToken = MutableStateFlow(false)
+    val isTestingApiToken: StateFlow<Boolean> = _isTestingApiToken.asStateFlow()
+
+    private val _apiTokenStatusMessage = MutableStateFlow<String?>(null)
+    val apiTokenStatusMessage: StateFlow<String?> = _apiTokenStatusMessage.asStateFlow()
+
+    private val _apiTokenStatusIsError = MutableStateFlow(false)
+    val apiTokenStatusIsError: StateFlow<Boolean> = _apiTokenStatusIsError.asStateFlow()
 
     // Admin Control Center state
     private val _isSuperAdminAuthorized = MutableStateFlow(
@@ -360,6 +378,83 @@ class EthioFitnessViewModel(
 
     fun showActionMessage(message: String) {
         _actionMessage.value = message
+    }
+
+    // --- AI API Token & App Check Debug Token ---
+
+    fun openApiTokenModal() {
+        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+        _apiTokenStatusMessage.value = null
+        _apiTokenStatusIsError.value = false
+        _showApiTokenModal.value = true
+    }
+
+    fun dismissApiTokenModal() {
+        _showApiTokenModal.value = false
+    }
+
+    fun testAndSaveGeminiKey(rawKey: String, preferCustom: Boolean) {
+        val cleanKey = rawKey.trim()
+        if (cleanKey.isEmpty() || _isTestingApiToken.value) return
+        viewModelScope.launch {
+            _isTestingApiToken.value = true
+            _apiTokenStatusMessage.value = null
+            _apiTokenStatusIsError.value = false
+            val res = ApiTokenManager.testAndResolveGeminiKey(cleanKey)
+            _isTestingApiToken.value = false
+            res.onSuccess { resolvedModel ->
+                ApiTokenManager.saveGeminiApiKey(
+                    context = getApplication(),
+                    apiKey = cleanKey,
+                    resolvedModel = resolvedModel,
+                    preferCustomKey = preferCustom
+                )
+                _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+                _apiTokenStatusIsError.value = false
+                _apiTokenStatusMessage.value = "Connected & saved securely! Active model: $resolvedModel"
+                _trainerError.value = null
+                if (_scannerState.value is FoodScannerUiState.Error) {
+                    _scannerState.value = FoodScannerUiState.Idle
+                }
+                _actionMessage.value = "Gemini API key verified and saved."
+            }.onFailure { err ->
+                _apiTokenStatusIsError.value = true
+                _apiTokenStatusMessage.value = err.localizedMessage ?: "API key test failed."
+            }
+        }
+    }
+
+    fun setPreferCustomApiKey(preferCustom: Boolean) {
+        ApiTokenManager.setPreferCustomKey(getApplication(), preferCustom)
+        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+    }
+
+    fun clearGeminiApiKey() {
+        ApiTokenManager.clearGeminiApiKey(getApplication())
+        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+        _apiTokenStatusIsError.value = false
+        _apiTokenStatusMessage.value = "Saved Gemini API key removed. Using default Firebase AI."
+    }
+
+    fun saveAppCheckDebugToken(rawToken: String) {
+        val cleanToken = rawToken.trim()
+        if (cleanToken.length < 8) {
+            _apiTokenStatusIsError.value = true
+            _apiTokenStatusMessage.value = "Please enter a valid App Check debug token UUID."
+            return
+        }
+        ApiTokenManager.saveAppCheckDebugToken(getApplication(), cleanToken)
+        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+        _apiTokenStatusIsError.value = false
+        _apiTokenStatusMessage.value = "Debug token saved. Close and reopen the app once to activate it."
+        _actionMessage.value = "App Check debug token saved."
+    }
+
+    fun clearAppCheckDebugToken() {
+        ApiTokenManager.clearAppCheckDebugToken(getApplication())
+        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+        _apiTokenStatusIsError.value = false
+        _apiTokenStatusMessage.value = "App Check debug token cleared."
     }
 
     fun saveProfile(

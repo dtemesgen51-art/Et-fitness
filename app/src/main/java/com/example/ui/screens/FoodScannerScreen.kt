@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
@@ -117,7 +118,8 @@ fun FoodScannerScreen(
     onResetScanner: () -> Unit,
     onLogMeal: (FoodAnalysisResult, String) -> Unit,
     onOpenUpgradeModal: (PlanTier) -> Unit,
-    onScannerError: (String) -> Unit = {}
+    onScannerError: (String) -> Unit = {},
+    onOpenApiTokenModal: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedDishHint by remember { mutableStateOf(ETHIOPIAN_DISH_HINTS.first()) }
@@ -343,6 +345,10 @@ fun FoodScannerScreen(
                                 )
                             }
                             is FoodScannerUiState.Error -> {
+                                val isTokenError = state.message.contains("App Check", ignoreCase = true) ||
+                                    state.message.contains("API", ignoreCase = true) ||
+                                    state.message.contains("403", ignoreCase = true) ||
+                                    state.message.contains("401", ignoreCase = true)
                                 Card(
                                     shape = RoundedCornerShape(20.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
@@ -358,14 +364,32 @@ fun FoodScannerScreen(
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                             style = MaterialTheme.typography.bodyLarge
                                         )
-                                        Button(
-                                            onClick = onResetScanner,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.height(48.dp)
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = null)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(strings.retakeBtn)
+                                            Button(
+                                                onClick = onResetScanner,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Refresh, contentDescription = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(strings.retakeBtn)
+                                            }
+                                            if (isTokenError) {
+                                                OutlinedButton(
+                                                    onClick = onOpenApiTokenModal,
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .height(48.dp)
+                                                        .testTag("scanner_add_api_token_button")
+                                                ) {
+                                                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Add API Token", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
                                         }
                                     }
                                 }

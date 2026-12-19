@@ -102,6 +102,7 @@ import com.example.model.SubscriptionStatus
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.ui.EthioFitnessViewModel
+import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.MedicalConditionModal
 import com.example.ui.components.TelebirrUpgradeModal
@@ -205,7 +206,7 @@ fun AppNavigation(
                         EthioFitnessViewModel(
                             application = app,
                             repository = EthioFitnessRepository(app),
-                            aiService = GeminiFoodAndWorkoutService(),
+                            aiService = GeminiFoodAndWorkoutService(app),
                             currentUserId = uid,
                             userEmail = user.email.orEmpty(),
                             initialDisplayName = user.displayName.orEmpty()
@@ -413,6 +414,12 @@ private fun EthioFitnessMainShell(
     val adminLastSyncedMillis by viewModel.adminLastSyncedMillis.collectAsStateWithLifecycle()
     val lastGeneratedOtpResult by viewModel.lastGeneratedOtpResult.collectAsStateWithLifecycle()
     val adminUserActivitySummaries by viewModel.adminUserActivitySummaries.collectAsStateWithLifecycle()
+
+    val aiTokenConfig by viewModel.aiTokenConfig.collectAsStateWithLifecycle()
+    val showApiTokenModal by viewModel.showApiTokenModal.collectAsStateWithLifecycle()
+    val isTestingApiToken by viewModel.isTestingApiToken.collectAsStateWithLifecycle()
+    val apiTokenStatusMessage by viewModel.apiTokenStatusMessage.collectAsStateWithLifecycle()
+    val apiTokenStatusIsError by viewModel.apiTokenStatusIsError.collectAsStateWithLifecycle()
 
     var showMedicalModal by remember { mutableStateOf(false) }
 
@@ -668,7 +675,8 @@ private fun EthioFitnessMainShell(
                                     }
                                 },
                                 onOpenUpgradeModal = { tier -> viewModel.openUpgradeModal(tier) },
-                                onScannerError = { msg -> viewModel.showActionMessage(msg) }
+                                onScannerError = { msg -> viewModel.showActionMessage(msg) },
+                                onOpenApiTokenModal = { viewModel.openApiTokenModal() }
                             )
                         }
                         composable(ROUTE_WORKOUTS) {
@@ -724,7 +732,9 @@ private fun EthioFitnessMainShell(
                                 onOpenUpgradeModal = { tier -> viewModel.openUpgradeModal(tier) },
                                 onSignOut = onSignOut,
                                 themeMode = themeMode,
-                                onThemeModeSelected = onThemeModeSelected
+                                onThemeModeSelected = onThemeModeSelected,
+                                aiTokenConfig = aiTokenConfig,
+                                onOpenApiTokenModal = { viewModel.openApiTokenModal() }
                             )
                         }
                         composable(ROUTE_SUPER_ADMIN) {
@@ -805,7 +815,27 @@ private fun EthioFitnessMainShell(
             errorMessage = trainerError,
             onSendMessage = { viewModel.sendTrainerMessage(it) },
             onUpgradeToPlan = { tier -> viewModel.openUpgradeModal(tier) },
+            onOpenApiTokenModal = { viewModel.openApiTokenModal() },
             onDismiss = { viewModel.dismissTrainerChat() }
+        )
+    }
+
+    if (showApiTokenModal) {
+        AiApiTokenModal(
+            config = aiTokenConfig,
+            isTesting = isTestingApiToken,
+            statusMessage = apiTokenStatusMessage,
+            statusIsError = apiTokenStatusIsError,
+            onTestAndSaveGeminiKey = { rawKey, preferCustom ->
+                viewModel.testAndSaveGeminiKey(rawKey, preferCustom)
+            },
+            onTogglePreferCustomKey = { preferCustom ->
+                viewModel.setPreferCustomApiKey(preferCustom)
+            },
+            onClearGeminiKey = { viewModel.clearGeminiApiKey() },
+            onSaveDebugToken = { token -> viewModel.saveAppCheckDebugToken(token) },
+            onClearDebugToken = { viewModel.clearAppCheckDebugToken() },
+            onDismiss = { viewModel.dismissApiTokenModal() }
         )
     }
 

@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,87 +87,25 @@ fun VideoTrainingCoursesSection(
     var selectedSectionFilter by remember { mutableStateOf<String?>(null) }
     var activeVideoCourse by remember { mutableStateOf<VideoWorkoutCourse?>(null) }
 
-    val courses = remember(currentGoal, selectedMuscle, selectedSectionFilter) {
-        if (selectedSectionFilter != null) {
-            VideoCourseCatalog.bySection(selectedSectionFilter)
-        } else {
-            VideoCourseCatalog.filterFor(currentGoal, selectedMuscle)
-        }
+    val courses = remember(selectedSectionFilter) {
+        VideoCourseCatalog.bySection(selectedSectionFilter)
     }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
     ) {
-        Text(
-            text = strings.videoCourseTitle,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-
-        // Goal Switcher including Gain Height
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            EthioFitnessRules.GOAL_OPTIONS.forEach { goalOption ->
-                FilterChip(
-                    selected = currentGoal.equals(goalOption, ignoreCase = true),
-                    onClick = {
-                        EthioHaptics.tap(view)
-                        val defaultMuscle = if (goalOption == "Muscle Gain") {
-                            selectedMuscle ?: "Abs"
-                        } else {
-                            null
-                        }
-                        onSelectGoalAndMuscle(goalOption, defaultMuscle)
-                    },
-                    label = { Text(EthioStrings.goalDisplay(goalOption, strings)) },
-                    modifier = Modifier.testTag("workout_goal_chip_${goalOption.lowercase().replace(" ", "_")}")
-                )
-            }
-        }
-
-        // Expand Target Muscle Picker when Muscle Gain is selected
-        AnimatedVisibility(
-            visible = currentGoal.equals("Muscle Gain", ignoreCase = true),
-            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(220)),
-            exit = shrinkVertically() + fadeOut(tween(160))
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = strings.targetMuscleLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        EthioFitnessRules.TARGET_MUSCLE_OPTIONS.forEach { muscle ->
-                            FilterChip(
-                                selected = selectedMuscle.equals(muscle, ignoreCase = true),
-                                onClick = {
-                                    EthioHaptics.tap(view)
-                                    onSelectGoalAndMuscle("Muscle Gain", muscle)
-                                },
-                                label = { Text(muscle) },
-                                modifier = Modifier.testTag("muscle_chip_${muscle.lowercase().replace(" ", "_")}")
-                            )
-                        }
-                    }
-                }
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = strings.videoCourseTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${courses.size} curated sessions • Tap any video to train",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         // Curated Section Filter Chips (all 4 organized categories)
@@ -182,7 +119,7 @@ fun VideoTrainingCoursesSection(
                     EthioHaptics.tap(view)
                     selectedSectionFilter = null
                 },
-                label = { Text("Recommended (${VideoCourseCatalog.courses.size})") },
+                label = { Text("All (${VideoCourseCatalog.courses.size})") },
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("workout_section_recommended")
@@ -260,31 +197,6 @@ private fun VideoCourseCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
-                }
-                if (course.is3DGuided) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ViewInAr,
-                                contentDescription = "3D Demo",
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "3D",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
                 }
             }
 

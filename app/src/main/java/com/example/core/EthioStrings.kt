@@ -264,7 +264,7 @@ object EthioStrings {
         authFeatureScanTitle = "AI Food Camera Scanner",
         authFeatureScanDesc = "Snap Injera, Shiro, Tibs, or global dishes for calories, macros & full minerals by gram.",
         authFeatureWorkoutTitle = "Personalized Gym & Video Courses",
-        authFeatureWorkoutDesc = "Goal-based routines, 3D video training courses, targeted muscle focus & Gain Height mobility.",
+        authFeatureWorkoutDesc = "Goal-based gym routines, guided video training, targeted muscle focus & posture mobility.",
         authFeatureTrainerTitle = "24/7 Gemini 'Trainer' Coach",
         authFeatureTrainerDesc = "Medical-aware meal prep & gym advice in English, Amharic, or Afaan Oromoo.",
 
@@ -362,7 +362,7 @@ object EthioStrings {
         dayWorkoutStreak = "day streak",
         premiumOnlyWorkoutsTitle = "Gym & Video Courses Require Premium",
         premiumOnlyWorkoutsEconomyDesc = "Your Economy Plan covers AI Food Scanning (2.1 full nutrients) & limited Trainer AI. Upgrade to Premium for Gym Workouts, Video Courses & Daily Meal Prep!",
-        premiumOnlyWorkoutsFreeDesc = "Upgrade to the Premium Plan (300 ETB/mo or 3,200 ETB/yr) to unlock personalized gym routines, 3D video courses, and meal plans.",
+        premiumOnlyWorkoutsFreeDesc = "Upgrade to the Premium Plan (300 ETB/mo or 3,200 ETB/yr) to unlock personalized gym routines, video training, and meal plans.",
         generateWorkoutBtn = "Generate Today's Routine",
         regenerateWorkoutBtn = "Regenerate Routine",
         generatingWorkout = "Building your routine...",
@@ -454,10 +454,10 @@ object EthioStrings {
         medicalSaveBtn = "Save Medical Profile",
         medicalDisclaimer = "AI adapts meal sodium, sugar & intensity to your input. Always follow your doctor's advice.",
 
-        videoCourseTitle = "3D & Approved Video Courses",
+        videoCourseTitle = "Workout Video Training",
         watchOnYoutube = "Watch Video on YouTube",
         generateSportClip = "AI Sport Form Clip",
-        animatedDemoLabel = "Animated 3D Motion Guide",
+        animatedDemoLabel = "Animated Motion Guide",
 
         alarmsTitle = "Time Maker (Alarms & Reminders)",
         addAlarmBtn = "Add Alarm",
@@ -485,7 +485,7 @@ object EthioStrings {
         authFeatureScanTitle = "AI የምግብ ካሜራ ስካነር",
         authFeatureScanDesc = "የእንጀራ፣ ሽሮ፣ ጥብስ ፎቶ አንስተው ፕሮቲን፣ ካርቦ እና ማዕድናትን በግራም ይመልከቱ።",
         authFeatureWorkoutTitle = "የግል የጂም እና ቪዲዮ ስልጠና",
-        authFeatureWorkoutDesc = "ለግብዎ የተዘጋጁ ልምምዶች፣ የ YouTube 3D ቪዲዮዎች እና የቁመት ማሳደጊያ ስፖርት።",
+        authFeatureWorkoutDesc = "ለግብዎ የተዘጋጁ ልምምዶች፣ የ YouTube ቪዲዮ ስልጠናዎች እና የቁመት ማሳደጊያ ስፖርት።",
         authFeatureTrainerTitle = "24/7 Gemini 'Trainer' አሰልጣኝ",
         authFeatureTrainerDesc = "በአማርኛ፣ በእንግሊዝኛ ወይም በአፋን ኦሮሞ የጤና እና የጂም ምክር ይጠይቁ።",
 
@@ -583,7 +583,7 @@ object EthioStrings {
         dayWorkoutStreak = "ተከታታይ ቀናት",
         premiumOnlyWorkoutsTitle = "የጂም እና ቪዲዮ ስልጠና ለ Premium ብቻ ነው",
         premiumOnlyWorkoutsEconomyDesc = "የ Economy እቅድ የምግብ ስካነር (2.1) እና ውስን Trainer AI ያካትታል። ለሙሉ ስፖርት እና ቪዲዮ ወደ Premium ያሻሽሉ።",
-        premiumOnlyWorkoutsFreeDesc = "የግል የጂም ልምምድ እና የ3D ቪዲዮ ስልጠና ለማግኘት ወደ Premium ያሻሽሉ።",
+        premiumOnlyWorkoutsFreeDesc = "የግል የጂም ልምምድ እና የቪዲዮ ስልጠና ለማግኘት ወደ Premium ያሻሽሉ።",
         generateWorkoutBtn = "የዛሬ ልምምድ አዘጋጅ",
         regenerateWorkoutBtn = "አዲስ ልምምድ አምጣ",
         generatingWorkout = "ልምምዱ በመዘጋጀት ላይ...",
@@ -675,10 +675,10 @@ object EthioStrings {
         medicalSaveBtn = "የጤና መረጃ አስቀምጥ",
         medicalDisclaimer = "AI ምግቦችን ከጤና ሁኔታዎ ጋር ያስማማል። ሁልጊዜ የሐኪምዎን ምክር ይከተሉ።",
 
-        videoCourseTitle = "3D እና የተመረጡ የቪዲዮ ስልጠናዎች",
+        videoCourseTitle = "የቪዲዮ ስልጠናዎች",
         watchOnYoutube = "በ YouTube ቪዲዮ እይ",
         generateSportClip = "AI የስፖርት አሰራር መመሪያ",
-        animatedDemoLabel = "3D የእንቅስቃሴ ማሳያ",
+        animatedDemoLabel = "የእንቅስቃሴ ማሳያ",
 
         alarmsTitle = "ሰዓት አስታዋሽ (ውሃ፣ ስፖርት እና ምግብ)",
         addAlarmBtn = "አዲስ ሰዓት ጨምር",
@@ -706,7 +706,7 @@ object EthioStrings {
         authFeatureScanTitle = "AI Kaameraa Nyaataa",
         authFeatureScanDesc = "Suuraa nyaataa kaasuun pirootiinii, kaarboo fi albuuda giraamaan ilaali.",
         authFeatureWorkoutTitle = "Shaakala Jimaa fi Viidiyoo",
-        authFeatureWorkoutDesc = "Shaakala dhuunfaa, koorsii viidiyoo 3D, maashaa filatamaa fi dheerina dabaluu.",
+        authFeatureWorkoutDesc = "Shaakala dhuunfaa, koorsii viidiyoo, maashaa filatamaa fi dheerina dabaluu.",
         authFeatureTrainerTitle = "24/7 Leenjisa AI 'Trainer'",
         authFeatureTrainerDesc = "Afaan Oromoo, Amaariffa ykn Ingiliffaan gorsa nyaataa fi fayyaa argadhu.",
 
@@ -804,7 +804,7 @@ object EthioStrings {
         dayWorkoutStreak = "guyyaa walitti fufaa",
         premiumOnlyWorkoutsTitle = "Shaakalli Jimaa & Viidiyoon Premium Qofaafi",
         premiumOnlyWorkoutsEconomyDesc = "Karoorri Economy AI Nyaata Skaan (2.1) fi Trainer AI daangeffamaa qaba. Shaakala & Viidiyoo guutuuf Premium filadhu.",
-        premiumOnlyWorkoutsFreeDesc = "Shaakala jimaa fi koorsii viidiyoo 3D argachuuf gara Premium guddisi.",
+        premiumOnlyWorkoutsFreeDesc = "Shaakala jimaa fi koorsii viidiyoo argachuuf gara Premium guddisi.",
         generateWorkoutBtn = "Shaakala Har'aa Qopheessi",
         regenerateWorkoutBtn = "Shaakala Haaraa Qopheessi",
         generatingWorkout = "Shaakala qopheessaa jira...",
@@ -896,10 +896,10 @@ object EthioStrings {
         medicalSaveBtn = "Odeeffannoo Fayyaa Olkaa'i",
         medicalDisclaimer = "AI nyaata keessan haala fayyaa keessaniin wal-simsiisa. Gorsa ogeessa fayyaa hordofaa.",
 
-        videoCourseTitle = "Koorsii Viidiyoo 3D & Filatamaa",
+        videoCourseTitle = "Leenjii Viidiyoo Shaakalaa",
         watchOnYoutube = "YouTube Irratti Ilaali",
         generateSportClip = "Qajeelfama Sochii AI",
-        animatedDemoLabel = "Agarsiisa Sochii 3D",
+        animatedDemoLabel = "Agarsiisa Sochii",
 
         alarmsTitle = "Yaadachiisa Yeroo (Bishaan, Jimaa, Nyaata)",
         addAlarmBtn = "Yaadachiisa Dabali",

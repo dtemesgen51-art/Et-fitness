@@ -75,6 +75,8 @@ fun AiApiTokenModal(
     statusMessage: String?,
     statusIsError: Boolean,
     onTestAndSaveApiKey: (provider: CustomAiProvider, rawKey: String, preferCustom: Boolean) -> Unit,
+    onSaveWithoutTest: (provider: CustomAiProvider, rawKey: String, preferCustom: Boolean) -> Unit = { _, _, _ -> },
+    onRunDiagnostics: () -> Unit = {},
     onTogglePreferCustomKey: (Boolean) -> Unit,
     onClearCustomKey: () -> Unit,
     onSaveDebugToken: (rawToken: String) -> Unit,
@@ -394,24 +396,40 @@ fun AiApiTokenModal(
                             MaterialTheme.colorScheme.primaryContainer
                         }
                     ) {
-                        Text(
-                            text = statusMessage,
-                            color = if (statusIsError) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp)
-                        )
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = statusMessage,
+                                color = if (statusIsError) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(statusMessage))
+                                    Toast.makeText(context, "Diagnostic copied", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("copy_api_status_button")
+                            ) {
+                                Text("Copy Details")
+                            }
+                        }
                     }
                 }
 
                 Button(
                     onClick = {
-                        onTestAndSaveApiKey(activeTabProvider, apiKeyInput, preferCustomKeyDraft)
+                        onTestAndSaveApiKey(activeTabProvider, apiKeyInput, true)
                     },
                     enabled = !isTesting && apiKeyInput.trim().isNotEmpty(),
                     shape = RoundedCornerShape(14.dp),
@@ -432,6 +450,36 @@ fun AiApiTokenModal(
                         Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Test & Save ${activeTabProvider.displayName} Key", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onSaveWithoutTest(activeTabProvider, apiKeyInput, true)
+                        },
+                        enabled = !isTesting && apiKeyInput.trim().length >= 16,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("save_without_test_api_key_button")
+                    ) {
+                        Text("Save Directly", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRunDiagnostics,
+                        enabled = !isTesting,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("run_api_diagnostics_button")
+                    ) {
+                        Text("Test Saved Key", maxLines = 1)
                     }
                 }
 

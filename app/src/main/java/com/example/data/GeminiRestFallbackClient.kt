@@ -184,6 +184,10 @@ object GeminiRestFallbackClient {
         if (expectJson) {
             genConfig.put("responseMimeType", "application/json")
         }
+        val disableThinking = model.startsWith("gemini-2.5", ignoreCase = true)
+        if (disableThinking) {
+            genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        }
 
         val payload = JSONObject()
             .put("contents", contents)
@@ -196,11 +200,21 @@ object GeminiRestFallbackClient {
             )
         }
 
-        val (code, body) = postJson(
+        var (code, body) = postJson(
             urlStr = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
             headers = mapOf("x-goog-api-key" to apiKey),
             payload = payload
         )
+        if (code == 400 && disableThinking) {
+            genConfig.remove("thinkingConfig")
+            val retryResult = postJson(
+                urlStr = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+                headers = mapOf("x-goog-api-key" to apiKey),
+                payload = payload
+            )
+            code = retryResult.first
+            body = retryResult.second
+        }
         if (code !in 200..299) {
             throw IllegalStateException(formatHttpError("Gemini", model, code, body))
         }

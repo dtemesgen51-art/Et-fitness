@@ -101,8 +101,13 @@ import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WorkoutLog
 import com.example.ui.components.DailyMealPlanCard
+import com.example.ui.components.DashboardKpiGrid
+import com.example.ui.components.EthiopianNutritionTipsCard
+import com.example.ui.components.HeroWelcomeActionCard
 import com.example.ui.components.HomeWorkoutVideoLibrarySection
+import com.example.ui.components.LogTodaysProgressCard
 import com.example.ui.components.TimeMakerAlarmsSection
+import com.example.ui.components.WeeklyProgressTrackerCard
 import com.example.ui.components.WeeklyReportCard
 import kotlin.math.roundToInt
 
@@ -146,7 +151,8 @@ fun DashboardScreen(
     onAddAlarm: (ReminderCategory, String, Int, Int) -> Unit,
     onDeleteAlarm: (Int) -> Unit,
     onDeleteMeal: (String) -> Unit,
-    onNotifyMessage: (String) -> Unit
+    onNotifyMessage: (String) -> Unit,
+    onUpdateWeight: (Double) -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -207,31 +213,51 @@ fun DashboardScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Greeting + Tier Badge
+            // Hero Welcome Card (Emerald-Obsidian & Gold)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${strings.greetingPrefix}, ${profile.fullName.substringBefore(" ").ifBlank { "Athlete" }}",
-                            style = MaterialTheme.typography.headlineLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val muscleNote = if (profile.fitnessGoal == "Muscle Gain" && !profile.targetMuscleGroup.isNullOrBlank()) {
-                            " (${profile.targetMuscleGroup})"
-                        } else ""
-                        Text(
-                            text = "${EthioStrings.goalDisplay(profile.fitnessGoal, strings)}$muscleNote • ${profile.dailyCalorieGoal} kcal",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TierStatusPill(subscriptionInfo = subscriptionInfo)
-                }
+                val firstName = profile.fullName.substringBefore(" ").ifBlank { "Athlete" }
+                HeroWelcomeActionCard(
+                    firstName = firstName,
+                    goalLabel = EthioStrings.goalDisplay(profile.fitnessGoal, strings),
+                    subscriptionInfo = subscriptionInfo,
+                    onOpenScanner = onOpenScanner,
+                    onOpenWorkouts = onOpenWorkouts
+                )
+            }
+
+            // 2x2 Real KPI Stat Grid
+            item {
+                DashboardKpiGrid(
+                    consumedCalories = consumedCalories,
+                    dailyCalorieGoal = safeCalorieGoal,
+                    glassesToday = glassesToday,
+                    currentWeightKg = profile.weightKg,
+                    workoutStreak = profile.workoutStreak
+                )
+            }
+
+            // Weekly Progress Tracker (7-day real calorie bars + gold goal line)
+            item {
+                WeeklyProgressTrackerCard(
+                    dailyCalorieGoal = safeCalorieGoal,
+                    recentMeals = recentMeals,
+                    recentWorkouts = recentWorkouts
+                )
+            }
+
+            // Log Today's Progress (Firestore weight update + instant actions)
+            item {
+                LogTodaysProgressCard(
+                    currentWeightKg = profile.weightKg,
+                    onSaveWeight = onUpdateWeight,
+                    onAddWaterGlass = onAddWaterGlass,
+                    onOpenWorkouts = onOpenWorkouts
+                )
+            }
+
+            // Ethiopian Nutrition & Portion Tips
+            item {
+                EthiopianNutritionTipsCard(onOpenScanner = onOpenScanner)
             }
 
             // Quick Goal & Muscle Focus + Medical Button Row

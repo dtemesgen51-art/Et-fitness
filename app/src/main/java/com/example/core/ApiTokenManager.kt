@@ -85,10 +85,11 @@ object ApiTokenManager {
 
     val GEMINI_FALLBACK_MODELS = listOf(
         "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
         "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
         "gemini-1.5-flash",
         "gemini-flash-latest",
-        "gemini-2.0-flash-lite",
         "gemini-1.5-flash-8b"
     )
 
@@ -264,6 +265,72 @@ object ApiTokenManager {
         modelRes.map { effectiveProvider to it }
     }
 
+    /**
+     * Saves a key directly without running a live network test (useful on restricted networks/VPNs).
+     */
+    fun saveKeyWithoutTest(
+        context: Context,
+        selectedProvider: CustomAiProvider,
+        rawKey: String,
+        preferCustomKey: Boolean
+    ): Result<Pair<CustomAiProvider, String>> {
+        val cleanKey = sanitizeApiKey(rawKey)
+        if (cleanKey.length < 16) {
+            return Result.failure(
+                IllegalArgumentException("That key looks too short. Paste the full API key (${selectedProvider.keyHint}).")
+            )
+        }
+        val effectiveProvider = CustomAiProvider.detectFromKey(cleanKey) ?: selectedProvider
+        val model = effectiveProvider.defaultModel
+        val savedOk = saveCustomApiKey(
+            context = context,
+            provider = effectiveProvider,
+            apiKey = cleanKey,
+            resolvedModel = model,
+            preferCustomKey = preferCustomKey
+        )
+        return if (savedOk) {
+            Result.success(effectiveProvider to model)
+        } else {
+            Result.failure(IllegalStateException("Device encrypted storage could not save this key."))
+        }
+    }
+
+    /**
+     * Checks local vault health and tests the currently saved API key (without exposing the secret).
+     */
+    suspend fun runDiagnostics(context: Context): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val vaultOk = SecurityEncryptionHelper.isVaultHealthy(context)
+        val savedKey = getCustomApiKey(context)
+        val provider = getActiveProvider(context)
+        val model = getPreferredModel(context)
+        val preferCustom = isPreferCustomKey(context)
+
+        val sb = StringBuilder()
+        sb.appendLine("Vault storage: ${if (vaultOk) "OK (encrypted read/write verified)" else "ERROR"}")
+        sb.appendLine("Mode: ${if (preferCustom) "Use custom key first" else "Firebase AI + key backup"}")
+
+        if (savedKey.isNullOrBlank()) {
+            sb.append("Saved key: None. Paste your Gemini, ChatGPT, or Claude key above.")
+            return@withContext false to sb.toString()
+        }
+
+        sb.appendLine("Saved provider: ${provider.displayName} (${maskSecret(savedKey)})")
+        sb.appendLine("Saved model: $model")
+        val testRes = testAndResolveKey(provider, savedKey)
+        return@withContext testRes.fold(
+            onSuccess = { (resolvedProvider, resolvedModel) ->
+                saveCustomApiKey(context, resolvedProvider, savedKey, resolvedModel, preferCustom)
+                sb.append("Live test: SUCCESS ($resolvedProvider / $resolvedModel)")
+                true to sb.toString()
+            },
+            onFailure = { err ->
+                sb.append("Live test: FAILED — ${err.localizedMessage ?: "Unknown error"}")
+                false to sb.toString()
+            }
+        )
+    }
+
     private fun testAndResolveGeminiKey(cleanKey: String): Result<String> {
         val listedCandidates = fetchGeminiCompatibleModels(cleanKey)
         val candidates = (listedCandidates + GEMINI_FALLBACK_MODELS).distinct().take(6)
@@ -338,17 +405,33 @@ object ApiTokenManager {
     }
 
     private fun probeGeminiModel(cleanKey: String, model: String): Result<Unit> {
+        val useThinkingZero = model.startsWith("gemini-2.5", ignoreCase = true)
+        val first = executeGeminiProbe(cleanKey, model, disableThinking = useThinkingZero)
+        if (first.isSuccess) return first
+        // Retry once without thinkingConfig if the endpoint rejects that parameter (HTTP 400).
+        val firstMsg = first.exceptionOrNull()?.message.orEmpty()
+        if (useThinkingZero && firstMsg.contains("HTTP 400")) {
+            return executeGeminiProbe(cleanKey, model, disableThinking = false)
+        }
+        return first
+    }
+
+    private fun executeGeminiProbe(cleanKey: String, model: String, disableThinking: Boolean): Result<Unit> {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
-                readTimeout = 20_000
+                readTimeout = 25_000
                 doOutput = true
                 setRequestProperty("x-goog-api-key", cleanKey)
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Accept", "application/json")
+            }
+            val genConfig = JSONObject().put("maxOutputTokens", 128)
+            if (disableThinking) {
+                genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             }
             val payload = JSONObject()
                 .put(
@@ -359,10 +442,7 @@ object ApiTokenManager {
                             .put("parts", JSONArray().put(JSONObject().put("text", "Reply OK")))
                     )
                 )
-                .put(
-                    "generationConfig",
-                    JSONObject().put("maxOutputTokens", 32)
-                )
+                .put("generationConfig", genConfig)
             conn.outputStream.use { out ->
                 out.write(payload.toString().toByteArray(Charsets.UTF_8))
                 out.flush()

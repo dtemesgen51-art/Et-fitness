@@ -432,6 +432,42 @@ class EthioFitnessRepository(
         }
     }
 
+    suspend fun updateUserWeight(
+        profile: UserProfile,
+        newWeightKg: Double
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            require(newWeightKg in 25.0..350.0) { "Weight must be between 25 and 350 kg." }
+            val newCalories = EthioFitnessRules.calculateDailyCalorieGoal(
+                age = profile.age,
+                gender = profile.gender,
+                weightKg = newWeightKg,
+                heightCm = profile.heightCm,
+                activityLevel = profile.activityLevel,
+                fitnessGoal = profile.fitnessGoal
+            )
+            val docRef = db.collection("users").document(uid)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(
+                docRef.update(
+                    mapOf(
+                        "weightKg" to newWeightKg,
+                        "dailyCalorieGoal" to newCalories,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateMedicalAndBudgetProfile(
         medicalCondition: String,
         medications: String,

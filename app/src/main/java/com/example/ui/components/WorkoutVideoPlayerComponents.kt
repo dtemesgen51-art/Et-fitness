@@ -411,7 +411,46 @@ fun InAppWorkoutVideoPlayerModal(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val safeVideoId = course.videoId.takeIf { YOUTUBE_ID_REGEX.matches(it) }.orEmpty()
     var isLoading by remember { mutableStateOf(true) }
+    var hasLoadError by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var customFullscreenView by remember { mutableStateOf<android.view.View?>(null) }
+
+    val iframeHtml = remember(safeVideoId) {
+        if (safeVideoId.isEmpty()) "" else """
+            <!DOCTYPE html>
+            <html>
+              <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+                <meta name="referrer" content="strict-origin-when-cross-origin" />
+                <style>
+                  html, body {
+                    margin: 0;
+                    padding: 0;
+                    width: 100%;
+                    height: 100%;
+                    background-color: #000000;
+                    overflow: hidden;
+                  }
+                  iframe {
+                    border: 0;
+                    width: 100%;
+                    height: 100%;
+                    display: block;
+                  }
+                </style>
+              </head>
+              <body>
+                <iframe
+                  src="https://www.youtube-nocookie.com/embed/$safeVideoId?playsinline=1&rel=0&modestbranding=1&fs=1"
+                  title="EthioFitness Workout Video"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowfullscreen>
+                </iframe>
+              </body>
+            </html>
+        """.trimIndent()
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -467,8 +506,7 @@ fun InAppWorkoutVideoPlayerModal(
                 }
             }
 
-            if (safeVideoId.isNotEmpty()) {
-                val embedUrl = "https://www.youtube-nocookie.com/embed/$safeVideoId?playsinline=1&rel=0&modestbranding=1&autoplay=0"
+            if (safeVideoId.isNotEmpty() && !hasLoadError) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -480,20 +518,62 @@ fun InAppWorkoutVideoPlayerModal(
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                setBackgroundColor(android.graphics.Color.BLACK)
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
+                                    databaseEnabled = true
                                     mediaPlaybackRequiresUserGesture = false
                                     loadWithOverviewMode = true
                                     useWideViewPort = true
                                     allowFileAccess = false
                                     allowContentAccess = false
+                                    javaScriptCanOpenWindowsAutomatically = false
+                                    setSupportMultipleWindows(false)
                                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                    userAgentString = settings.userAgentString
+                                        ?.replace("; wv", "")
+                                        ?.trim()
+                                        .orEmpty()
+                                        .ifBlank { settings.userAgentString }
                                 }
-                                webChromeClient = WebChromeClient()
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
+                                        customFullscreenView = view
+                                        super.onShowCustomView(view, callback)
+                                    }
+
+                                    override fun onHideCustomView() {
+                                        customFullscreenView = null
+                                        super.onHideCustomView()
+                                    }
+                                }
                                 webViewClient = object : WebViewClient() {
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isLoading = false
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: android.webkit.WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true) {
+                                            isLoading = false
+                                            hasLoadError = true
+                                        }
+                                    }
+
+                                    override fun onReceivedHttpError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        errorResponse: android.webkit.WebResourceResponse?
+                                    ) {
+                                        val code = errorResponse?.statusCode ?: 200
+                                        if (request?.isForMainFrame == true && code >= 400) {
+                                            isLoading = false
+                                            hasLoadError = true
+                                        }
                                     }
 
                                     override fun shouldOverrideUrlLoading(
@@ -510,7 +590,13 @@ fun InAppWorkoutVideoPlayerModal(
                                         }
                                     }
                                 }
-                                loadUrl(embedUrl)
+                                loadDataWithBaseURL(
+                                    "https://www.youtube-nocookie.com",
+                                    iframeHtml,
+                                    "text/html",
+                                    "UTF-8",
+                                    null
+                                )
                                 webViewRef = this
                             }
                         },
@@ -523,19 +609,47 @@ fun InAppWorkoutVideoPlayerModal(
                         )
                     }
                 }
+
+                if (course.isShort) {
+                    Text(
+                        text = "Tip: If this YouTube Short doesn't autoplay in the embedded player, tap \"Open Short in YouTube\" below.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
             } else {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { openSafeYoutubeExternal(context, course.youtubeUrl) }
                 ) {
-                    Text(
-                        text = "Tap below to watch this video in YouTube.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(20.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircleFilled,
+                            contentDescription = "Watch directly on YouTube",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = "Watch directly on YouTube",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "The embedded player couldn't load on this network or video. Tap below to open directly in YouTube.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -574,7 +688,12 @@ fun InAppWorkoutVideoPlayerModal(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Open in YouTube", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (course.isShort) "Open Short in YouTube" else "Open in YouTube",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

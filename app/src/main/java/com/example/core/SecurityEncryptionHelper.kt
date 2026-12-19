@@ -54,6 +54,19 @@ object SecurityEncryptionHelper {
         }
     }
 
+    fun isVaultHealthy(context: Context): Boolean {
+        return try {
+            val probeKey = "_vault_probe_check"
+            val probeValue = "ok_${System.currentTimeMillis()}"
+            saveEncryptedString(context, probeKey, probeValue)
+            val roundTrip = readEncryptedString(context, probeKey)
+            removeEncryptedString(context, probeKey)
+            roundTrip == probeValue
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun saveEncryptedString(context: Context, key: String, plainText: String) {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -229,7 +242,7 @@ object SecurityEncryptionHelper {
             }
         }
         val keyBytes = ByteArray(32).apply { SecureRandom().nextBytes(this) }
-        prefs.edit().putString(FALLBACK_KEY_PREF, Base64.encodeToString(keyBytes, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(FALLBACK_KEY_PREF, Base64.encodeToString(keyBytes, Base64.NO_WRAP)).commit()
         return SecretKeySpec(keyBytes, "AES")
     }
 }

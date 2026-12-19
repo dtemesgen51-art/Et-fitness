@@ -435,6 +435,46 @@ class EthioFitnessViewModel(
         }
     }
 
+    fun saveCustomApiKeyWithoutTest(
+        selectedProvider: CustomAiProvider,
+        rawKey: String,
+        preferCustom: Boolean
+    ) {
+        val res = ApiTokenManager.saveKeyWithoutTest(
+            context = getApplication(),
+            selectedProvider = selectedProvider,
+            rawKey = rawKey,
+            preferCustomKey = preferCustom
+        )
+        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+        res.onSuccess { (resolvedProvider, resolvedModel) ->
+            _apiTokenStatusIsError.value = false
+            _apiTokenStatusMessage.value = "Saved ${resolvedProvider.displayName} key without testing (model: $resolvedModel). Tap \"Test Saved Key\" when online."
+            _trainerError.value = null
+            if (_scannerState.value is FoodScannerUiState.Error) {
+                _scannerState.value = FoodScannerUiState.Idle
+            }
+            _actionMessage.value = "${resolvedProvider.displayName} API key saved."
+        }.onFailure { err ->
+            _apiTokenStatusIsError.value = true
+            _apiTokenStatusMessage.value = err.localizedMessage ?: "Could not save API key."
+        }
+    }
+
+    fun runApiTokenDiagnostics() {
+        if (_isTestingApiToken.value) return
+        viewModelScope.launch {
+            _isTestingApiToken.value = true
+            _apiTokenStatusMessage.value = null
+            _apiTokenStatusIsError.value = false
+            val (ok, report) = ApiTokenManager.runDiagnostics(getApplication())
+            _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
+            _isTestingApiToken.value = false
+            _apiTokenStatusIsError.value = !ok
+            _apiTokenStatusMessage.value = report
+        }
+    }
+
     fun setPreferCustomApiKey(preferCustom: Boolean) {
         ApiTokenManager.setPreferCustomKey(getApplication(), preferCustom)
         _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
@@ -539,6 +579,23 @@ class EthioFitnessViewModel(
                 }
                 .onFailure { err ->
                     _actionMessage.value = err.localizedMessage ?: "Failed to update fitness goal."
+                }
+        }
+    }
+
+    fun updateCurrentWeight(newWeightKg: Double) {
+        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
+        if (newWeightKg !in 25.0..350.0) {
+            _actionMessage.value = "Please enter a valid weight between 25 and 350 kg."
+            return
+        }
+        viewModelScope.launch {
+            repository.updateUserWeight(profile, newWeightKg)
+                .onSuccess {
+                    _actionMessage.value = "Weight updated to ${"%.1f".format(newWeightKg)} kg!"
+                }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "Could not update weight."
                 }
         }
     }

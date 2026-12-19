@@ -119,7 +119,8 @@ fun FoodScannerScreen(
     onLogMeal: (FoodAnalysisResult, String) -> Unit,
     onOpenUpgradeModal: (PlanTier) -> Unit,
     onScannerError: (String) -> Unit = {},
-    onOpenApiTokenModal: () -> Unit = {}
+    onOpenApiTokenModal: () -> Unit = {},
+    activeEngineLabel: String = "Gemini AI Vision"
 ) {
     val context = LocalContext.current
     var selectedDishHint by remember { mutableStateOf(ETHIOPIAN_DISH_HINTS.first()) }
@@ -192,35 +193,93 @@ fun FoodScannerScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
                 ) {
-                    Text(strings.scannerTitle, style = MaterialTheme.typography.headlineLarge)
-                    if (subscriptionInfo.canUseFoodScanner) {
-                        Surface(
-                            color = if (subscriptionInfo.canUseUnlimitedScans) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer
-                            },
-                            shape = RoundedCornerShape(50)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (subscriptionInfo.canUseUnlimitedScans) {
-                                    strings.unlimitedScans
-                                } else {
-                                    "${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit} ${strings.scansLeftToday}"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (subscriptionInfo.canUseUnlimitedScans) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                },
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.scannerTitle,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Snap a dish for real AI calories, macros & micronutrients.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (subscriptionInfo.canUseFoodScanner) {
+                                Surface(
+                                    color = if (subscriptionInfo.canUseUnlimitedScans) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    },
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = if (subscriptionInfo.canUseUnlimitedScans) {
+                                            strings.unlimitedScans
+                                        } else {
+                                            "${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit}"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (subscriptionInfo.canUseUnlimitedScans) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = onOpenApiTokenModal,
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)),
+                                modifier = Modifier.testTag("scanner_ai_engine_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = "Configure AI engine key",
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = activeEngineLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
                         }
                     }
                 }

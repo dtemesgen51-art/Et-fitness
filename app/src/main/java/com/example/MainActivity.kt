@@ -655,7 +655,8 @@ private fun EthioFitnessMainShell(
                                 onAddAlarm = { cat, title, h, m -> viewModel.addAlarm(cat, title, h, m) },
                                 onDeleteAlarm = { viewModel.deleteAlarm(it) },
                                 onDeleteMeal = { mealId -> viewModel.deleteMeal(mealId) },
-                                onNotifyMessage = { msg -> viewModel.showActionMessage(msg) }
+                                onNotifyMessage = { msg -> viewModel.showActionMessage(msg) },
+                                onUpdateWeight = { newKg -> viewModel.updateCurrentWeight(newKg) }
                             )
                         }
                         composable(ROUTE_SCANNER) {
@@ -676,7 +677,8 @@ private fun EthioFitnessMainShell(
                                 },
                                 onOpenUpgradeModal = { tier -> viewModel.openUpgradeModal(tier) },
                                 onScannerError = { msg -> viewModel.showActionMessage(msg) },
-                                onOpenApiTokenModal = { viewModel.openApiTokenModal() }
+                                onOpenApiTokenModal = { viewModel.openApiTokenModal() },
+                                activeEngineLabel = aiTokenConfig.activeEngineLabel
                             )
                         }
                         composable(ROUTE_WORKOUTS) {
@@ -830,6 +832,10 @@ private fun EthioFitnessMainShell(
             onTestAndSaveApiKey = { provider, rawKey, preferCustom ->
                 viewModel.testAndSaveCustomApiKey(provider, rawKey, preferCustom)
             },
+            onSaveWithoutTest = { provider, rawKey, preferCustom ->
+                viewModel.saveCustomApiKeyWithoutTest(provider, rawKey, preferCustom)
+            },
+            onRunDiagnostics = { viewModel.runApiTokenDiagnostics() },
             onTogglePreferCustomKey = { preferCustom ->
                 viewModel.setPreferCustomApiKey(preferCustom)
             },

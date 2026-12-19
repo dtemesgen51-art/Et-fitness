@@ -68,6 +68,8 @@ import com.example.model.PlanTier
 import com.example.model.ReminderCategory
 import com.example.model.SubscriptionStatus
 import com.example.model.UserProfile
+import com.example.ui.components.LocalPartnershipsCard
+import com.example.ui.components.ProfileHeroCard
 import com.example.ui.components.TimeMakerAlarmsSection
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -153,7 +155,10 @@ fun ProfileAndSubscriptionScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Text(strings.profileAndPlanTitle, style = MaterialTheme.typography.headlineLarge)
+                ProfileHeroCard(
+                    profile = profile,
+                    subscriptionInfo = subscriptionInfo
+                )
             }
 
             // Current Status Card
@@ -202,7 +207,7 @@ fun ProfileAndSubscriptionScreen(
                         Text(
                             text = when {
                                 subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM ->
-                                    "${subscriptionInfo.billingCycle.label} Premium active: Unlimited Scanner + Full 2.1 Minerals, Daily Meal Prep, 3D Video Courses & Unlimited Trainer AI."
+                                    "${subscriptionInfo.billingCycle.label} Premium active: Unlimited Scanner + Full 2.1 Minerals, Daily Meal Prep, Guided Video Training & Unlimited Trainer AI."
                                 subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY ->
                                     "${subscriptionInfo.billingCycle.label} Economy active: Food Scanner (${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit}), Full 2.1 Minerals & Limited Trainer AI (${subscriptionInfo.chatRemainingToday}/${subscriptionInfo.dailyChatLimit})."
                                 subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION ->
@@ -515,7 +520,7 @@ fun ProfileAndSubscriptionScreen(
                         features = listOf(
                             true to "Unlimited AI Food Camera + Full 2.1 Nutrients by Gram",
                             true to "AI Daily Meal Plan & Gram Prep (Ethiopian Budget & Medical)",
-                            true to "3D Video Training Courses + Gain Height & Target Muscle",
+                            true to "Guided Workout Video Training + Targeted Muscle Plans",
                             true to "Unlimited 24/7 Gemini 'Trainer' AI & 7-Day Analytics"
                         ),
                         ctaText = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
@@ -560,6 +565,14 @@ fun ProfileAndSubscriptionScreen(
                         }
                     }
                 }
+            }
+
+            // EthioFitness Local Partnerships & Member Discounts
+            item {
+                LocalPartnershipsCard(
+                    subscriptionInfo = subscriptionInfo,
+                    onOpenUpgrade = { onOpenUpgradeModal(PlanTier.PREMIUM) }
+                )
             }
 
             // Time Maker Alarms Section

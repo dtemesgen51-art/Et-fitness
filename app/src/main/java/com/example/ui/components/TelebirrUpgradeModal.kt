@@ -333,7 +333,7 @@ fun TelebirrUpgradeModal(
                         bullets = listOf(
                             true to "Unlimited AI Food Camera + Full 2.1 Minerals by Gram",
                             true to "Daily Meal Plan & Gram Prep (Ethiopian Budget & Medical)",
-                            true to "3D Video Training Courses + Gain Height & Target Muscle",
+                            true to "Guided Workout Video Training + Targeted Muscle Plans",
                             true to "Unlimited 24/7 Gemini 'Trainer' AI & 7-Day Analytics"
                         ),
                         onClick = { selectedTier = PlanTier.PREMIUM },

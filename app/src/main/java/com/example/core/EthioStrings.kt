@@ -27,7 +27,7 @@ object LanguagePreferences {
 
     fun saveLanguage(context: Context, language: AppLanguage) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
+        prefs.edit().putString(KEY_LANGUAGE, language.code).commit()
     }
 }
 
@@ -250,7 +250,127 @@ data class LocalizedStrings(
     val otpInputLabel: String,
     val activateWithOtpBtn: String,
     val securityVaultTitle: String,
-    val securityVaultSubtitle: String
+    val securityVaultSubtitle: String,
+
+    // Navigation & Global Badges
+    val navAdmin: String,
+    val badgeFree: String,
+    val badgePending: String,
+    val badgeExpired: String,
+    val activeLabel: String,
+    val daysLeftLabel: String,
+    val renewNowBtn: String,
+    val cancelBtn: String,
+    val deleteBtn: String,
+    val saveBtn: String,
+    val doneBtn: String,
+    val retryBtn: String,
+
+    // Hero & KPI Grid (Dashboard)
+    val heroReadyToTrain: String,
+    val heroSubtitle: String,
+    val heroAiFoodScanBtn: String,
+    val heroStartWorkoutBtn: String,
+    val kpiCaloriesLogged: String,
+    val kpiRemainingSuffix: String,
+    val kpiHydrationToday: String,
+    val kpiGoalReached: String,
+    val kpiDailyGoalPrefix: String,
+    val kpiCurrentWeight: String,
+    val kpiGoalPrefix: String,
+    val kpiWorkoutStreak: String,
+    val kpiKeepGoing: String,
+    val kpiLogToday: String,
+    val kpiDaysUnit: String,
+
+    // Weekly Progress & Quick Log
+    val weeklyChartTitle: String,
+    val weeklyChartSubtitle: String,
+    val weeklyChartGoalLegend: String,
+    val logTodayTitle: String,
+    val logTodaySubtitle: String,
+    val newWeightLabel: String,
+    val plusOneGlassWater: String,
+    val logWorkoutBtn: String,
+
+    // Guided Workout Videos
+    val guidedVideosTitle: String,
+    val guidedVideosSubtitle: String,
+    val allLabel: String,
+    val playInsideAppLabel: String,
+
+    // Scanner extra labels
+    val scannerSubtitle: String,
+    val dishHintLabel: String,
+
+    // Alarms minimized row
+    val alarmsActiveCountSuffix: String,
+    val alarmsTapToExpand: String,
+    val alarmsTapToCollapse: String,
+
+    // Renewal Reminders (10d warning & 5d urgent)
+    val renewalBannerSoonTitle: String,
+    val renewalBannerSoonBodyPrefix: String,
+    val renewalBannerUrgentTitle: String,
+    val renewalBannerUrgentBody: String,
+    val activePlanCalmTitle: String,
+    val activePlanCalmBody: String,
+
+    // Profile extra labels
+    val appearanceTitle: String,
+    val appearanceSubtitle: String,
+    val apiTokenTitle: String,
+    val apiTokenActivePrefix: String,
+    val apiTokenManageBtn: String,
+    val apiTokenAddBtn: String,
+    val themeDarkLabel: String,
+    val themeLightLabel: String,
+    val themeSystemLabel: String,
+    val medicalSummaryNone: String,
+    val medicalConditionShort: String,
+    val medsShort: String,
+
+    // Paid Sponsorships & Ads (1,500 ETB/mo)
+    val sponsorsSectionTitle: String,
+    val sponsorsSectionSubtitle: String,
+    val sponsorsHomeTitle: String,
+    val sponsorAdvertiseCta: String,
+    val sponsorPriceBadge: String,
+    val sponsorVisitWebsiteBtn: String,
+    val sponsorDetailsTitle: String,
+    val sponsorEmptyText: String,
+    val sponsorModalTitle: String,
+    val sponsorModalSubtitle: String,
+    val sponsorBusinessNameLabel: String,
+    val sponsorHeadlineLabel: String,
+    val sponsorDescLabel: String,
+    val sponsorAddressLabel: String,
+    val sponsorPhoneLabel: String,
+    val sponsorWebsiteLabel: String,
+    val sponsorSubmitBtn: String,
+    val sponsorPendingNote: String,
+    val sponsorBadgeAd: String,
+    val sponsorUrlInvalidError: String,
+
+    // Admin Income Analytics & Sponsors Tab
+    val adminTabPending: String,
+    val adminTabReviewed: String,
+    val adminTabUsers: String,
+    val adminTabSponsors: String,
+    val adminIncomeTitle: String,
+    val adminIncomeSubtitle: String,
+    val adminMonthlyIncome: String,
+    val adminAnnualIncome: String,
+    val adminSubsRevenue: String,
+    val adminSponsorsRevenue: String,
+    val adminChart12Months: String,
+    val adminAddSponsorBtn: String,
+    val adminApproveBtn: String,
+    val adminRejectBtn: String,
+    val adminDeleteBtn: String,
+    val adminStatusApproved: String,
+    val adminStatusPending: String,
+    val adminStatusRejected: String
 )
 
 object EthioStrings {
@@ -473,7 +593,117 @@ object EthioStrings {
         otpInputLabel = "Enter 1-Time OTP Code (e.g. EF-XXXXXX)",
         activateWithOtpBtn = "Activate Subscription",
         securityVaultTitle = "Security & Encrypted Data Vault",
-        securityVaultSubtitle = "Android Keystore AES-256-GCM + TLS + Zero-Trust Firestore"
+        securityVaultSubtitle = "Android Keystore AES-256-GCM + TLS + Zero-Trust Firestore",
+
+        navAdmin = "Admin",
+        badgeFree = "FREE",
+        badgePending = "PENDING",
+        badgeExpired = "EXPIRED",
+        activeLabel = "ACTIVE",
+        daysLeftLabel = "days left",
+        renewNowBtn = "Renew Now",
+        cancelBtn = "Cancel",
+        deleteBtn = "Delete",
+        saveBtn = "Save",
+        doneBtn = "Done",
+        retryBtn = "Retry",
+
+        heroReadyToTrain = "READY TO TRAIN",
+        heroSubtitle = "Stay consistent with guided workouts & balanced Ethiopian nutrition.",
+        heroAiFoodScanBtn = "AI Food Scan",
+        heroStartWorkoutBtn = "Start Workout",
+        kpiCaloriesLogged = "Calories Logged",
+        kpiRemainingSuffix = "kcal remaining",
+        kpiHydrationToday = "Hydration Today",
+        kpiGoalReached = "Daily goal reached!",
+        kpiDailyGoalPrefix = "Daily goal",
+        kpiCurrentWeight = "Current Weight",
+        kpiGoalPrefix = "Goal",
+        kpiWorkoutStreak = "Workout Streak",
+        kpiKeepGoing = "Keep it going!",
+        kpiLogToday = "Log today's session",
+        kpiDaysUnit = "days",
+
+        weeklyChartTitle = "Weekly Progress Tracker",
+        weeklyChartSubtitle = "Calories logged & daily target (last 7 days)",
+        weeklyChartGoalLegend = "goal",
+        logTodayTitle = "Log Today's Progress",
+        logTodaySubtitle = "Update your weight or jump straight into activity logging.",
+        newWeightLabel = "New Weight (kg)",
+        plusOneGlassWater = "+1 Glass Water",
+        logWorkoutBtn = "Log Workout",
+
+        guidedVideosTitle = "Guided Workout Videos",
+        guidedVideosSubtitle = "curated sessions • Play inside app",
+        allLabel = "All",
+        playInsideAppLabel = "Play",
+
+        scannerSubtitle = "Snap a dish for real AI calories, macros & micronutrients.",
+        dishHintLabel = "Dish Hint (Optional)",
+
+        alarmsActiveCountSuffix = "active",
+        alarmsTapToExpand = "Tap to manage",
+        alarmsTapToCollapse = "Tap to minimize",
+
+        renewalBannerSoonTitle = "Renewal Reminder",
+        renewalBannerSoonBodyPrefix = "Renew soon via Telebirr so your plan doesn't stop:",
+        renewalBannerUrgentTitle = "Urgent: Subscription Ending Soon!",
+        renewalBannerUrgentBody = "Pay now via Telebirr (0923242922) to keep your access uninterrupted.",
+        activePlanCalmTitle = "Subscription Active",
+        activePlanCalmBody = "All included features are unlocked. No renewal needed right now.",
+
+        appearanceTitle = "Appearance / Theme",
+        appearanceSubtitle = "Choose Dark, Light, or System display mode",
+        apiTokenTitle = "AI API Token & Key",
+        apiTokenActivePrefix = "Active",
+        apiTokenManageBtn = "Manage",
+        apiTokenAddBtn = "Add Key",
+        themeDarkLabel = "Dark",
+        themeLightLabel = "Light",
+        themeSystemLabel = "System",
+        medicalSummaryNone = "None",
+        medicalConditionShort = "Condition",
+        medsShort = "Meds",
+
+        sponsorsSectionTitle = "Featured Sponsors & Ads",
+        sponsorsSectionSubtitle = "Paid Ethiopian business ads (1,500 ETB/mo). Verified by Admin.",
+        sponsorsHomeTitle = "Sponsored Partners",
+        sponsorAdvertiseCta = "Advertise • 1,500 ETB",
+        sponsorPriceBadge = "1,500 ETB / mo",
+        sponsorVisitWebsiteBtn = "Visit Website",
+        sponsorDetailsTitle = "Sponsor Details",
+        sponsorEmptyText = "No active sponsor ads yet. Promote your gym, gear shop, or brand for 1,500 ETB/mo.",
+        sponsorModalTitle = "Promote Your Business",
+        sponsorModalSubtitle = "Pay 1,500 ETB via Telebirr (0923242922), upload your receipt screenshot, and Admin will verify your ad.",
+        sponsorBusinessNameLabel = "Business Name",
+        sponsorHeadlineLabel = "Offer / Headline (e.g. 20% off gym pass)",
+        sponsorDescLabel = "Details / Promotion Description",
+        sponsorAddressLabel = "Address / Location",
+        sponsorPhoneLabel = "Contact Phone (optional)",
+        sponsorWebsiteLabel = "Website URL (optional, opens directly)",
+        sponsorSubmitBtn = "Submit Ad for Verification",
+        sponsorPendingNote = "Saved as pending! Share your receipt to @Ethiofitnesset so Admin can publish it.",
+        sponsorBadgeAd = "SPONSORED",
+        sponsorUrlInvalidError = "Enter a valid website like https://example.com or leave blank.",
+
+        adminTabPending = "Pending",
+        adminTabReviewed = "Reviewed",
+        adminTabUsers = "Users",
+        adminTabSponsors = "Sponsors",
+        adminIncomeTitle = "Income Analytics",
+        adminIncomeSubtitle = "Real revenue from approved subscriptions & paid sponsorships",
+        adminMonthlyIncome = "This Month",
+        adminAnnualIncome = "Annual Total",
+        adminSubsRevenue = "Subscriptions",
+        adminSponsorsRevenue = "Sponsors",
+        adminChart12Months = "12-Month Revenue (ETB)",
+        adminAddSponsorBtn = "Add Sponsor",
+        adminApproveBtn = "Approve",
+        adminRejectBtn = "Reject",
+        adminDeleteBtn = "Delete",
+        adminStatusApproved = "Approved",
+        adminStatusPending = "Pending",
+        adminStatusRejected = "Rejected"
     )
 
     private val amharic = english.copy(
@@ -694,7 +924,117 @@ object EthioStrings {
         otpInputLabel = "የአንድ ጊዜ OTP ያስገቡ (ለምሳሌ EF-XXXXXX)",
         activateWithOtpBtn = "በ OTP አስጀምር",
         securityVaultTitle = "ደህንነት እና የተመሰጠረ መረጃ",
-        securityVaultSubtitle = "Android Keystore AES-256-GCM + TLS + Firestore ደህንነት"
+        securityVaultSubtitle = "Android Keystore AES-256-GCM + TLS + Firestore ደህንነት",
+
+        navAdmin = "አስተዳዳሪ",
+        badgeFree = "ነፃ",
+        badgePending = "በመጠባበቅ",
+        badgeExpired = "አልቋል",
+        activeLabel = "ንቁ",
+        daysLeftLabel = "ቀናት ቀርተዋል",
+        renewNowBtn = "አሁን ያድሱ",
+        cancelBtn = "ሰርዝ",
+        deleteBtn = "አጥፋ",
+        saveBtn = "አስቀምጥ",
+        doneBtn = "ተጠናቋል",
+        retryBtn = "እንደገና ሞክር",
+
+        heroReadyToTrain = "ለልምምድ ዝግጁ",
+        heroSubtitle = "በተመሩ ልምምዶች እና በተመጣጠነ የኢትዮጵያ አመጋገብ ቀጣይነት ይኑርዎት።",
+        heroAiFoodScanBtn = "AI ምግብ ስካን",
+        heroStartWorkoutBtn = "ልምምድ ጀምር",
+        kpiCaloriesLogged = "የተመዘገበ ካሎሪ",
+        kpiRemainingSuffix = "kcal ቀርቷል",
+        kpiHydrationToday = "የዛሬ ውሃ",
+        kpiGoalReached = "የቀን ግብ ተሳክቷል!",
+        kpiDailyGoalPrefix = "የቀን ግብ",
+        kpiCurrentWeight = "የአሁኑ ክብደት",
+        kpiGoalPrefix = "ግብ",
+        kpiWorkoutStreak = "ተከታታይ ቀናት",
+        kpiKeepGoing = "ይቀጥሉ!",
+        kpiLogToday = "የዛሬውን ይመዝግቡ",
+        kpiDaysUnit = "ቀን",
+
+        weeklyChartTitle = "ሳምንታዊ እድገት መከታተያ",
+        weeklyChartSubtitle = "የተመዘገበ ካሎሪ እና የቀን ግብ (ያለፉት 7 ቀናት)",
+        weeklyChartGoalLegend = "ግብ",
+        logTodayTitle = "የዛሬውን እድገት መዝግብ",
+        logTodaySubtitle = "ክብደትዎን ያዘምኑ ወይም ፈጣን ልምምድ ይመዝግቡ።",
+        newWeightLabel = "አዲስ ክብደት (kg)",
+        plusOneGlassWater = "+1 ብርጭቆ ውሃ",
+        logWorkoutBtn = "ልምምድ መዝግብ",
+
+        guidedVideosTitle = "የተመሩ የቪዲዮ ስልጠናዎች",
+        guidedVideosSubtitle = "የተመረጡ ስልጠናዎች • በመተግበሪያው ውስጥ ይጫወቱ",
+        allLabel = "ሁሉም",
+        playInsideAppLabel = "አጫውት",
+
+        scannerSubtitle = "ካሎሪ፣ ማክሮ እና ማዕድናትን በ AI ለማወቅ ፎቶ ያንሱ።",
+        dishHintLabel = "የምግብ ፍንጭ (አማራጭ)",
+
+        alarmsActiveCountSuffix = "ንቁ",
+        alarmsTapToExpand = "ለማስተዳደር ይንኩ",
+        alarmsTapToCollapse = "ለመዝጋት ይንኩ",
+
+        renewalBannerSoonTitle = "የማደሻ ማስታወሻ",
+        renewalBannerSoonBodyPrefix = "እቅድዎ እንዳይቋረጥ በቴሌብር ያድሱ፡",
+        renewalBannerUrgentTitle = "አስቸኳይ፡ እቅድዎ ሊያልቅ ነው!",
+        renewalBannerUrgentBody = "አገልግሎቱ እንዳይቋረጥ ዛሬውኑ በቴሌብር (0923242922) ይክፈሉ እና ያድሱ።",
+        activePlanCalmTitle = "እቅድዎ ንቁ ነው",
+        activePlanCalmBody = "ሁሉም አገልግሎቶች ክፍት ናቸው። አሁን መክፈል አያስፈልግም።",
+
+        appearanceTitle = "ገጽታ / ቲም",
+        appearanceSubtitle = "ጨለማ፣ ብሩህ ወይም የስርዓት ገጽታ ይምረጡ",
+        apiTokenTitle = "AI API ቶከን እና ቁልፍ",
+        apiTokenActivePrefix = "ንቁ",
+        apiTokenManageBtn = "አስተዳድር",
+        apiTokenAddBtn = "ቁልፍ ጨምር",
+        themeDarkLabel = "ጨለማ",
+        themeLightLabel = "ብሩህ",
+        themeSystemLabel = "ስርዓት",
+        medicalSummaryNone = "የለም",
+        medicalConditionShort = "የጤና ሁኔታ",
+        medsShort = "መድኃኒት",
+
+        sponsorsSectionTitle = "ስፖንሰሮች እና ማስታወቂያዎች",
+        sponsorsSectionSubtitle = "የተከፈለባቸው ማስታወቂያዎች (1,500 ብር/ወር) በአስተዳዳሪ የተረጋገጡ።",
+        sponsorsHomeTitle = "ስፖንሰሮች",
+        sponsorAdvertiseCta = "ያስተዋውቁ • 1,500 ብር",
+        sponsorPriceBadge = "1,500 ብር / ወር",
+        sponsorVisitWebsiteBtn = "ድረ-ገጽ ክፈት",
+        sponsorDetailsTitle = "የስፖንሰር ዝርዝር",
+        sponsorEmptyText = "እስካሁን የጸደቀ ማስታወቂያ የለም። ድርጅትዎን በ1,500 ብር/ወር ያስተዋውቁ።",
+        sponsorModalTitle = "ንግድዎን ያስተዋውቁ",
+        sponsorModalSubtitle = "በቴሌብር (0923242922) 1,500 ብር ይክፈሉ፣ የክፍያ ስክሪንሾት ያስገቡ እና አስተዳዳሪው ካረጋገጠ በኋላ ይታያል።",
+        sponsorBusinessNameLabel = "የንግድ / ድርጅት ስም",
+        sponsorHeadlineLabel = "ማስታወቂያ / ቅናሽ ርዕስ",
+        sponsorDescLabel = "ዝርዝር መግለጫ",
+        sponsorAddressLabel = "አድራሻ / ቦታ",
+        sponsorPhoneLabel = "ስልክ ቁጥር (አማራጭ)",
+        sponsorWebsiteLabel = "ድረ-ገጽ ሊንክ (አማራጭ፣ በቀጥታ ይከፈታል)",
+        sponsorSubmitBtn = "ለማረጋገጫ ላክ",
+        sponsorPendingNote = "በመጠባበቅ ላይ ተቀምጧል! ደረሰኝዎን ወደ @Ethiofitnesset ይላኩ።",
+        sponsorBadgeAd = "ማስታወቂያ",
+        sponsorUrlInvalidError = "ትክክለኛ ድረ-ገጽ ያስገቡ (ለምሳሌ https://example.com) ወይም ባዶ ይተዉት።",
+
+        adminTabPending = "በመጠባበቅ",
+        adminTabReviewed = "የታዩ",
+        adminTabUsers = "ተጠቃሚዎች",
+        adminTabSponsors = "ስፖንሰሮች",
+        adminIncomeTitle = "የገቢ ትንታኔ",
+        adminIncomeSubtitle = "ከጸደቁ ምዝገባዎች እና ስፖንሰሮች የተገኘ እውነተኛ ገቢ",
+        adminMonthlyIncome = "የዚህ ወር",
+        adminAnnualIncome = "ዓመታዊ ድምር",
+        adminSubsRevenue = "ምዝገባዎች",
+        adminSponsorsRevenue = "ስፖንሰሮች",
+        adminChart12Months = "የ12 ወር ገቢ (ብር)",
+        adminAddSponsorBtn = "ስፖንሰር ጨምር",
+        adminApproveBtn = "አጽድቅ",
+        adminRejectBtn = "ውድቅ አድርግ",
+        adminDeleteBtn = "አጥፋ",
+        adminStatusApproved = "የጸደቀ",
+        adminStatusPending = "በመጠባበቅ",
+        adminStatusRejected = "ውድቅ"
     )
 
     private val oromoo = english.copy(
@@ -915,7 +1255,117 @@ object EthioStrings {
         otpInputLabel = "Koodii OTP Galchi (fkn EF-XXXXXX)",
         activateWithOtpBtn = "OTP'n Jalqabsiisi",
         securityVaultTitle = "Nageenya & Kuusaa Iccitii",
-        securityVaultSubtitle = "Android Keystore AES-256-GCM + TLS + Firestore Eegamaa"
+        securityVaultSubtitle = "Android Keystore AES-256-GCM + TLS + Firestore Eegamaa",
+
+        navAdmin = "Admin",
+        badgeFree = "BILISA",
+        badgePending = "EEGAA JIRA",
+        badgeExpired = "DHUMATE",
+        activeLabel = "HOJJETAA",
+        daysLeftLabel = "guyyaan hafe",
+        renewNowBtn = "Amma Haaromsi",
+        cancelBtn = "Haqi",
+        deleteBtn = "Balleessi",
+        saveBtn = "Olkaa'i",
+        doneBtn = "Xumurame",
+        retryBtn = "Irra Deebi'i",
+
+        heroReadyToTrain = "SHAAKALAAN QOPHOOFTE",
+        heroSubtitle = "Shaakala viidiyoo fi nyaata Itoophiyaa madaalawaa waliin itti fufi.",
+        heroAiFoodScanBtn = "AI Nyaata Skaan",
+        heroStartWorkoutBtn = "Shaakala Jalqabi",
+        kpiCaloriesLogged = "Kaalorii Galmaa'e",
+        kpiRemainingSuffix = "kcal hafe",
+        kpiHydrationToday = "Bishaan Har'aa",
+        kpiGoalReached = "Kaayyoon guyyaa guutame!",
+        kpiDailyGoalPrefix = "Kaayyoo guyyaa",
+        kpiCurrentWeight = "Ulfaatina Ammaa",
+        kpiGoalPrefix = "Kaayyoo",
+        kpiWorkoutStreak = "Walitti Fufiinsa",
+        kpiKeepGoing = "Itti fufi!",
+        kpiLogToday = "Shaakala har'aa galmeessi",
+        kpiDaysUnit = "guyyaa",
+
+        weeklyChartTitle = "Hordoffii Torbanii",
+        weeklyChartSubtitle = "Kaalorii galmaa'ee fi kaayyoo guyyaa (guyyaa 7)",
+        weeklyChartGoalLegend = "kaayyoo",
+        logTodayTitle = "Guddina Har'aa Galmeessi",
+        logTodaySubtitle = "Ulfaatina haaromsi ykn sochii ariifataa galmeessi.",
+        newWeightLabel = "Ulfaatina Haaraa (kg)",
+        plusOneGlassWater = "+1 Burcuqqoo Bishaan",
+        logWorkoutBtn = "Shaakala Galmeessi",
+
+        guidedVideosTitle = "Viidiyoo Shaakalaa Filatamaa",
+        guidedVideosSubtitle = "shaakala qophaa'aa • Appii keessatti taphachiisi",
+        allLabel = "Hunda",
+        playInsideAppLabel = "Taphachiisi",
+
+        scannerSubtitle = "Kaalorii, maakaroo fi albuudota AI'n ilaaluuf suuraa kaasi.",
+        dishHintLabel = "Gosa Nyaataa (Filannoo)",
+
+        alarmsActiveCountSuffix = "banamaa",
+        alarmsTapToExpand = "Bulchuuf tuqi",
+        alarmsTapToCollapse = "Cufuuf tuqi",
+
+        renewalBannerSoonTitle = "Yaadachiisa Haaromsaa",
+        renewalBannerSoonBodyPrefix = "Karoorri akka hin dhaabbanne Telebirr'n haaromsi:",
+        renewalBannerUrgentTitle = "Ariifachiisaa: Karoorri Dhumaa Jira!",
+        renewalBannerUrgentBody = "Tajaajila itti fufuuf har'uma Telebirr (0923242922)'n kaffali.",
+        activePlanCalmTitle = "Karoorri Hojjechaa Jira",
+        activePlanCalmBody = "Tajaajilli hundi banamaadha. Amma kaffaluun hin barbaachisu.",
+
+        appearanceTitle = "Bifa / Tiimii",
+        appearanceSubtitle = "Dukkana, Ifaa ykn Sirna filadhu",
+        apiTokenTitle = "AI API Tookenii & Furtuu",
+        apiTokenActivePrefix = "Hojjetaa",
+        apiTokenManageBtn = "Bulchi",
+        apiTokenAddBtn = "Furtuu Dabali",
+        themeDarkLabel = "Dukkana",
+        themeLightLabel = "Ifaa",
+        themeSystemLabel = "Sirna",
+        medicalSummaryNone = "Hin jiru",
+        medicalConditionShort = "Haala Fayyaa",
+        medsShort = "Qoricha",
+
+        sponsorsSectionTitle = "Isponsaroota & Beeksisa",
+        sponsorsSectionSubtitle = "Beeksisa kaffalamaa (1,500 ETB/ji'a) Admin'n mirkanaa'e.",
+        sponsorsHomeTitle = "Isponsaroota",
+        sponsorAdvertiseCta = "Beeksisi • 1,500 ETB",
+        sponsorPriceBadge = "1,500 ETB / ji'a",
+        sponsorVisitWebsiteBtn = "Marsariitii Bani",
+        sponsorDetailsTitle = "Bal'ina Isponsaraa",
+        sponsorEmptyText = "Beeksisni mirkanaa'e hin jiru. Daldala kee 1,500 ETB/ji'atti beeksisi.",
+        sponsorModalTitle = "Daldala Kee Beeksisi",
+        sponsorModalSubtitle = "Telebirr (0923242922)'n 1,500 ETB kaffali, suuraa nagahee galchi, Admin erga mirkaneessee ni mul'ata.",
+        sponsorBusinessNameLabel = "Maqaa Daldalaa",
+        sponsorHeadlineLabel = "Mata-duree Beeksisa / Hir'isa",
+        sponsorDescLabel = "Ibsa Bal'aa",
+        sponsorAddressLabel = "Teessoo / Bakka",
+        sponsorPhoneLabel = "Lakkoofsa Bilbilaa (filannoo)",
+        sponsorWebsiteLabel = "Marsariitii (filannoo, kallattiin banama)",
+        sponsorSubmitBtn = "Mirkaneessaaf Ergi",
+        sponsorPendingNote = "Eegaa jira jedhamee olkaa'ameera! Nagahee gara @Ethiofitnesset ergi.",
+        sponsorBadgeAd = "BEEKSISA",
+        sponsorUrlInvalidError = "URL sirrii galchi (fkn https://example.com) ykn duwwaa dhiisi.",
+
+        adminTabPending = "Eegaa",
+        adminTabReviewed = "Ilaalame",
+        adminTabUsers = "Fayyadamtoota",
+        adminTabSponsors = "Isponsaroota",
+        adminIncomeTitle = "Xiinxala Galii",
+        adminIncomeSubtitle = "Galii dhugaa maamilaafi isponsaroota mirkanaa'an irraa",
+        adminMonthlyIncome = "Ji'a Kana",
+        adminAnnualIncome = "Waggaa Guutuu",
+        adminSubsRevenue = "Galmeewwan",
+        adminSponsorsRevenue = "Isponsaroota",
+        adminChart12Months = "Galii Ji'a 12 (ETB)",
+        adminAddSponsorBtn = "Isponsara Dabali",
+        adminApproveBtn = "Mirkaneessi",
+        adminRejectBtn = "Kuffisi",
+        adminDeleteBtn = "Balleessi",
+        adminStatusApproved = "Mirkanaa'e",
+        adminStatusPending = "Eegaa",
+        adminStatusRejected = "Kufe"
     )
 
     fun forLanguage(language: AppLanguage): LocalizedStrings = when (language) {
@@ -939,5 +1389,40 @@ object EthioStrings {
         "Moderately Active", "Moderate" -> strings.activityModerate
         "Very Active", "Active" -> strings.activityVery
         else -> rawActivity
+    }
+
+    fun themeLabel(mode: AppThemeMode, strings: LocalizedStrings): String = when (mode) {
+        AppThemeMode.DARK -> strings.themeDarkLabel
+        AppThemeMode.LIGHT -> strings.themeLightLabel
+        AppThemeMode.SYSTEM -> strings.themeSystemLabel
+    }
+
+    fun videoSectionDisplay(rawSection: String, strings: LocalizedStrings): String = when (rawSection) {
+        "Weight Loss & Fat Burning" -> strings.goalWeightLoss
+        "Posture & Spinal Decompression" -> when (strings) {
+            amharic -> "አቋም እና ጀርባ"
+            oromoo -> "Dhaabbii fi Dugda"
+            else -> "Posture"
+        }
+        "Targeted Muscle Building" -> strings.goalMuscleGain
+        "Healthy Weight & Muscle Gain" -> when (strings) {
+            amharic -> "ክብደት እና ጡንቻ"
+            oromoo -> "Ulfaatina & Maashaa"
+            else -> "Bulk & Strength"
+        }
+        else -> VideoCourseCatalog.shortLabelForSection(rawSection)
+    }
+
+    fun planTierLabel(tier: com.example.model.PlanTier, strings: LocalizedStrings): String = when (tier) {
+        com.example.model.PlanTier.FREE -> strings.freeTierTitle
+        com.example.model.PlanTier.ECONOMY -> strings.economyTierTitle
+        com.example.model.PlanTier.PREMIUM -> strings.premiumTierTitle
+    }
+
+    fun subscriptionStatusLabel(status: com.example.model.SubscriptionStatus, strings: LocalizedStrings): String = when (status) {
+        com.example.model.SubscriptionStatus.ACTIVE -> strings.activeLabel
+        com.example.model.SubscriptionStatus.PENDING_VERIFICATION -> strings.badgePending
+        com.example.model.SubscriptionStatus.EXPIRED -> strings.badgeExpired
+        com.example.model.SubscriptionStatus.FREE -> strings.badgeFree
     }
 }

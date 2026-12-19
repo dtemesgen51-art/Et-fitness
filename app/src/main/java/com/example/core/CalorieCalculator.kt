@@ -34,6 +34,42 @@ object EthioFitnessRules {
     const val ECONOMY_DAILY_CHAT_LIMIT = 5
 
     const val MAX_RECEIPT_SIZE_BYTES = 10L * 1024L * 1024L // 10 MB
+    const val SPONSORSHIP_PRICE_ETB = 1500
+    const val RENEWAL_WARNING_DAYS = 10
+    const val RENEWAL_URGENT_DAYS = 5
+
+    /**
+     * Strictly normalizes and validates external business website URLs.
+     * Allows only HTTPS URLs with a valid host containing a dot; rejects javascript:, file:, data:, etc.
+     */
+    fun normalizeHttpsWebsiteUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.US)
+        if (lower.startsWith("javascript:") ||
+            lower.startsWith("file:") ||
+            lower.startsWith("data:") ||
+            lower.startsWith("content:") ||
+            lower.startsWith("intent:")
+        ) {
+            return null
+        }
+        val candidate = when {
+            lower.startsWith("https://") -> trimmed
+            lower.startsWith("http://") -> "https://" + trimmed.substring(7)
+            trimmed.contains("://") -> return null
+            else -> "https://$trimmed"
+        }
+        if (candidate.length > 300 || candidate.contains(" ")) return null
+        val hostPart = candidate.removePrefix("https://").removePrefix("HTTPS://")
+            .substringBefore("/")
+            .substringBefore("?")
+            .substringBefore("#")
+        if (hostPart.isBlank() || !hostPart.contains('.') || hostPart.startsWith(".") || hostPart.endsWith(".")) {
+            return null
+        }
+        return candidate
+    }
 
     val GOAL_OPTIONS = listOf(
         "Weight Loss",

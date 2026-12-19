@@ -24,6 +24,8 @@ import java.util.Calendar
 object EthioNotificationHelper {
     const val CHANNEL_REMINDERS = "ethiofitness_reminders"
     const val CHANNEL_SUBSCRIPTION_OTP = "ethiofitness_subscription_otp"
+    const val CHANNEL_SUBSCRIPTION_RENEWAL = "ethiofitness_subscription_renewal"
+    const val RENEWAL_NOTIFICATION_ID = 9500
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -42,8 +44,16 @@ object EthioNotificationHelper {
             ).apply {
                 description = "Alerts when your subscription OTP activation code is ready."
             }
+            val renewalChannel = NotificationChannel(
+                CHANNEL_SUBSCRIPTION_RENEWAL,
+                "Subscription Renewal Reminders",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Daily reminders when your EthioFitness subscription has 10 days or fewer remaining."
+            }
             manager.createNotificationChannel(reminderChannel)
             manager.createNotificationChannel(otpChannel)
+            manager.createNotificationChannel(renewalChannel)
         }
     }
 
@@ -129,10 +139,88 @@ object EthioNotificationHelper {
         } catch (_: SecurityException) {
         }
     }
+
+    fun showRenewalReminderNotification(
+        context: Context,
+        daysRemaining: Int,
+        planLabel: String,
+        language: AppLanguage = LanguagePreferences.loadLanguage(context)
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+        val strings = EthioStrings.forLanguage(language)
+        val isUrgent = daysRemaining <= EthioFitnessRules.RENEWAL_URGENT_DAYS
+
+        val title = if (isUrgent) {
+            when (language) {
+                AppLanguage.AM -> "አስቸኳይ፡ የ $planLabel እቅድዎ በ $daysRemaining ቀን ያልቃል!"
+                AppLanguage.OM -> "Ariifachiisaa: Karoorri $planLabel guyyaa $daysRemaining keessatti dhumata!"
+                AppLanguage.EN -> "Urgent: $planLabel ends in $daysRemaining day${if (daysRemaining == 1) "" else "s"}!"
+            }
+        } else {
+            when (language) {
+                AppLanguage.AM -> "የ $planLabel እቅድዎ $daysRemaining ቀን ቀርቶታል"
+                AppLanguage.OM -> "Karoorri $planLabel guyyaa $daysRemaining hafeera"
+                AppLanguage.EN -> "$planLabel expires in $daysRemaining days"
+            }
+        }
+
+        val body = when (language) {
+            AppLanguage.AM -> if (isUrgent) {
+                "መቆራረጥ እንዳይኖር ዛሬውኑ በቴሌብር (0923242922) ይክፈሉ እና ያድሱ።"
+            } else {
+                "የእቅድ ጊዜዎ ሳያልቅ በቴሌብር (0923242922) ያድሱ።"
+            }
+            AppLanguage.OM -> if (isUrgent) {
+                "Tajaajilli akka hin dhaabbanne har'uma Telebirr (0923242922) kaffaluun haaromsi."
+            } else {
+                "Karoorri keessan osoo hin dhumatin Telebirr (0923242922)'n haaromsi."
+            }
+            AppLanguage.EN -> if (isUrgent) {
+                "Pay now via Telebirr (0923242922) to renew your plan and avoid losing access."
+            } else {
+                "${strings.renewalBannerSoonBodyPrefix} $daysRemaining days left."
+            }
+        }
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            RENEWAL_NOTIFICATION_ID,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val accentColor = if (isUrgent) 0xFFD93025.toInt() else 0xFFF5A623.toInt()
+        val notification = NotificationCompat.Builder(context, CHANNEL_SUBSCRIPTION_RENEWAL)
+            .setSmallIcon(R.drawable.ic_stat_ethiofitness)
+            .setColor(accentColor)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(RENEWAL_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
 }
 
 class EthioAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_IS_RENEWAL, false)) {
+            val daysLeft = intent.getIntExtra(EXTRA_RENEWAL_DAYS_LEFT, 5)
+            val planLabel = intent.getStringExtra(EXTRA_RENEWAL_PLAN_LABEL).orEmpty().ifBlank { "EthioFitness" }
+            val lang = AppLanguage.fromCode(intent.getStringExtra(EXTRA_RENEWAL_LANG))
+            EthioNotificationHelper.showRenewalReminderNotification(context, daysLeft, planLabel, lang)
+            return
+        }
         val alarmId = intent.getIntExtra(EXTRA_ALARM_ID, 1)
         val title = intent.getStringExtra(EXTRA_ALARM_TITLE).orEmpty().ifBlank { "EthioFitness Reminder" }
         val category = ReminderCategory.fromRaw(intent.getStringExtra(EXTRA_ALARM_CATEGORY))
@@ -143,10 +231,17 @@ class EthioAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_ALARM_ID = "extra_alarm_id"
         const val EXTRA_ALARM_TITLE = "extra_alarm_title"
         const val EXTRA_ALARM_CATEGORY = "extra_alarm_category"
+        const val EXTRA_IS_RENEWAL = "extra_is_renewal"
+        const val EXTRA_RENEWAL_DAYS_LEFT = "extra_renewal_days_left"
+        const val EXTRA_RENEWAL_PLAN_LABEL = "extra_renewal_plan_label"
+        const val EXTRA_RENEWAL_LANG = "extra_renewal_lang"
     }
 }
 
 object EthioAlarmScheduler {
+    private const val RENEWAL_ALARM_REQUEST_CODE = 9500
+    private const val RENEWAL_PREFS = "ethiofitness_renewal_prefs"
+    private const val KEY_LAST_NOTIFIED_DATE = "last_renewal_notified_date"
 
     fun defaultAlarms(): List<EthioReminderAlarm> = listOf(
         EthioReminderAlarm(
@@ -255,6 +350,77 @@ object EthioAlarmScheduler {
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             alarmId,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+        }
+    }
+
+    /**
+     * Schedules a daily renewal reminder when an active paid plan has 1..10 days remaining.
+     * Fires immediately once per day on app open and repeats daily at 09:00 local time.
+     * Automatically cancels when daysRemaining > 10 or subscription is not paid active.
+     */
+    fun syncSubscriptionRenewalReminder(
+        context: Context,
+        isPaidActive: Boolean,
+        daysRemaining: Int,
+        planLabel: String,
+        language: AppLanguage
+    ) {
+        val appCtx = context.applicationContext
+        if (!isPaidActive || daysRemaining !in 1..EthioFitnessRules.RENEWAL_WARNING_DAYS) {
+            cancelSubscriptionRenewalReminder(appCtx)
+            return
+        }
+
+        EthioNotificationHelper.ensureChannels(appCtx)
+        val prefs = appCtx.getSharedPreferences(RENEWAL_PREFS, Context.MODE_PRIVATE)
+        val todayKey = EthioFitnessRules.todayDateKey()
+        if (prefs.getString(KEY_LAST_NOTIFIED_DATE, null) != todayKey) {
+            prefs.edit().putString(KEY_LAST_NOTIFIED_DATE, todayKey).apply()
+            EthioNotificationHelper.showRenewalReminderNotification(appCtx, daysRemaining, planLabel, language)
+        }
+
+        val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(appCtx, EthioAlarmReceiver::class.java).apply {
+            putExtra(EthioAlarmReceiver.EXTRA_IS_RENEWAL, true)
+            putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_DAYS_LEFT, daysRemaining)
+            putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_PLAN_LABEL, planLabel)
+            putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_LANG, language.code)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            appCtx,
+            RENEWAL_ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        alarmManager.setInexactRepeating(
+            AlarmManager.RTC_WAKEUP,
+            cal.timeInMillis,
+            AlarmManager.INTERVAL_DAY,
+            pendingIntent
+        )
+    }
+
+    fun cancelSubscriptionRenewalReminder(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, EthioAlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            RENEWAL_ALARM_REQUEST_CODE,
             intent,
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )

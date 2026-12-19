@@ -12,6 +12,7 @@ import com.example.model.FoodAnalysisResult
 import com.example.model.MealBudgetTier
 import com.example.model.MealLog
 import com.example.model.PlanTier
+import com.example.model.Sponsorship
 import com.example.model.UserProfile
 import com.example.model.VerificationRequest
 import com.example.model.WorkoutLog
@@ -1104,6 +1105,168 @@ class EthioFitnessRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Paid Sponsorships & Business Ads (1,500 ETB/mo) ---
+
+    fun observeApprovedSponsorships(): Flow<List<Sponsorship>> = flow {
+        requireUserId()
+        val query = db.collection("sponsorships")
+            .whereEqualTo("status", "approved")
+        emitAll(
+            query.snapshots().map { snap ->
+                snap.toObjects(Sponsorship::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+            }
+        )
+    }.catch { error ->
+        logStreamErrorIfActive(
+            uid = auth.currentUser?.uid.orEmpty(),
+            error = error,
+            operationType = OperationType.LIST,
+            path = "sponsorships"
+        )
+        emit(emptyList())
+    }
+
+    suspend fun submitSponsorshipRequest(
+        businessName: String,
+        headline: String,
+        description: String,
+        address: String,
+        contactPhone: String,
+        websiteUrl: String,
+        receiptFileName: String?,
+        receiptMimeType: String?,
+        receiptSizeBytes: Long?,
+        receiptPreviewBase64: String?
+    ): Result<String> {
+        var docPath = "sponsorships"
+        return try {
+            val uid = requireUserId()
+            val normalizedUrl = EthioFitnessRules.normalizeHttpsWebsiteUrl(websiteUrl).orEmpty()
+            val docRef = db.collection("sponsorships").document()
+            docPath = docRef.path
+            val payload = hashMapOf<String, Any?>(
+                "ownerUserId" to uid,
+                "businessName" to businessName.trim().take(100),
+                "headline" to headline.trim().take(120),
+                "description" to description.trim().take(600),
+                "address" to address.trim().take(200),
+                "contactPhone" to contactPhone.trim().take(30),
+                "websiteUrl" to normalizedUrl,
+                "paymentMethod" to "Telebirr",
+                "telebirrAccount" to EthioFitnessRules.TELEBIRR_PHONE_NUMBER,
+                "amountEtb" to EthioFitnessRules.SPONSORSHIP_PRICE_ETB,
+                "receiptFileName" to receiptFileName?.take(160),
+                "receiptMimeType" to receiptMimeType?.take(100),
+                "receiptSizeBytes" to receiptSizeBytes?.coerceIn(0L, EthioFitnessRules.MAX_RECEIPT_SIZE_BYTES),
+                "receiptPreviewBase64" to receiptPreviewBase64?.take(350_000),
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminFetchAllSponsorships(): Result<List<Sponsorship>> {
+        val docPath = "sponsorships"
+        return try {
+            requireUserId()
+            val snap = db.collection("sponsorships").get().await()
+            val list = snap.toObjects(Sponsorship::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminCreateApprovedSponsorship(
+        businessName: String,
+        headline: String,
+        description: String,
+        address: String,
+        contactPhone: String,
+        websiteUrl: String,
+        amountEtb: Int = EthioFitnessRules.SPONSORSHIP_PRICE_ETB
+    ): Result<String> {
+        var docPath = "sponsorships"
+        return try {
+            val uid = requireUserId()
+            val normalizedUrl = EthioFitnessRules.normalizeHttpsWebsiteUrl(websiteUrl).orEmpty()
+            val docRef = db.collection("sponsorships").document()
+            docPath = docRef.path
+            val payload = hashMapOf<String, Any?>(
+                "ownerUserId" to uid,
+                "businessName" to businessName.trim().take(100),
+                "headline" to headline.trim().take(120),
+                "description" to description.trim().take(600),
+                "address" to address.trim().take(200),
+                "contactPhone" to contactPhone.trim().take(30),
+                "websiteUrl" to normalizedUrl,
+                "paymentMethod" to "Telebirr",
+                "telebirrAccount" to EthioFitnessRules.TELEBIRR_PHONE_NUMBER,
+                "amountEtb" to amountEtb.coerceIn(0, 1_000_000),
+                "status" to "approved",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminUpdateSponsorshipStatus(
+        sponsorId: String,
+        newStatus: String
+    ): Result<Unit> {
+        val docPath = "sponsorships/$sponsorId"
+        return try {
+            requireUserId()
+            require(newStatus in setOf("pending", "approved", "rejected"))
+            db.collection("sponsorships").document(sponsorId).update(
+                mapOf(
+                    "status" to newStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteSponsorship(sponsorId: String): Result<Unit> {
+        val docPath = "sponsorships/$sponsorId"
+        return try {
+            requireUserId()
+            db.collection("sponsorships").document(sponsorId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

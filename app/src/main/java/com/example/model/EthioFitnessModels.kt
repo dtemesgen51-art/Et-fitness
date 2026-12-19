@@ -289,6 +289,29 @@ data class VerificationRequest(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class Sponsorship(
+    @DocumentId val id: String = "",
+    val ownerUserId: String = "",
+    val businessName: String = "",
+    val headline: String = "",
+    val description: String = "",
+    val address: String = "",
+    val contactPhone: String = "",
+    val websiteUrl: String = "",
+    val paymentMethod: String = "Telebirr",
+    val telebirrAccount: String = "0923242922",
+    val amountEtb: Int = 1500,
+    val receiptFileName: String? = null,
+    val receiptMimeType: String? = null,
+    val receiptSizeBytes: Long? = null,
+    val receiptPreviewBase64: String? = null,
+    val status: String = "pending",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 data class TrainerChatMessage(
     val id: String,
     val isUser: Boolean,

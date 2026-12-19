@@ -434,5 +434,70 @@ service cloud.firestore {
       allow get: if isSignedIn() && request.auth.uid == adminId;
       allow list, write: if false;
     }
+
+    function isValidHttpsOrEmpty(v) {
+      return v is string && v.size() <= 300 &&
+             (v.size() == 0 || v.matches('^https://[^\\s]+\\.[^\\s]+$'));
+    }
+
+    function isValidSponsorship(d) {
+      return d.ownerUserId is string && d.ownerUserId.size() >= 1 && d.ownerUserId.size() <= 128 &&
+             d.businessName is string && d.businessName.size() >= 2 && d.businessName.size() <= 100 &&
+             d.headline is string && d.headline.size() >= 2 && d.headline.size() <= 120 &&
+             optStr(d, 'description', 600) &&
+             optStr(d, 'address', 200) &&
+             optStr(d, 'contactPhone', 30) &&
+             isValidHttpsOrEmpty(d.get('websiteUrl', '')) &&
+             d.paymentMethod is string && d.paymentMethod.size() <= 40 &&
+             d.telebirrAccount is string && d.telebirrAccount.size() <= 30 &&
+             d.amountEtb is int && d.amountEtb >= 0 && d.amountEtb <= 1000000 &&
+             optStr(d, 'receiptFileName', 160) &&
+             optStr(d, 'receiptMimeType', 100) &&
+             (!('receiptSizeBytes' in d) || d.receiptSizeBytes == null || (d.receiptSizeBytes is int && d.receiptSizeBytes >= 0 && d.receiptSizeBytes <= 10485760)) &&
+             optStr(d, 'receiptPreviewBase64', 360000) &&
+             d.status in ['pending', 'approved', 'rejected'] &&
+             d.createdAt is timestamp &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    match /sponsorships/{sponsorId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.status == 'approved' ||
+        resource.data.ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(sponsorId) &&
+                       isSignedIn() &&
+                       incoming().keys().hasAll([
+                         'ownerUserId', 'businessName', 'headline', 'paymentMethod',
+                         'telebirrAccount', 'amountEtb', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUserId', 'businessName', 'headline', 'description',
+                         'address', 'contactPhone', 'websiteUrl', 'paymentMethod',
+                         'telebirrAccount', 'amountEtb', 'receiptFileName', 'receiptMimeType',
+                         'receiptSizeBytes', 'receiptPreviewBase64', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       isValidSponsorship(incoming()) &&
+                       (
+                         (
+                           incoming().ownerUserId == request.auth.uid &&
+                           incoming().status == 'pending' &&
+                           incoming().amountEtb == 1500
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().status in ['pending', 'approved']
+                         )
+                       );
+      allow update: if isValidId(sponsorId) &&
+                       isAdmin() &&
+                       incoming().ownerUserId == existing().ownerUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSponsorship(incoming());
+      allow delete: if isValidId(sponsorId) && isAdmin();
+    }
   }
 }

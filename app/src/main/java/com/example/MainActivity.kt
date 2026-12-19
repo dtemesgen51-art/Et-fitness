@@ -86,6 +86,7 @@ import com.example.auth.AuthScreen
 import com.example.auth.signOut
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.core.EthioFitnessRules
 import com.example.core.EthioHaptics
 import com.example.core.EthioNotificationHelper
 import com.example.core.EthioStrings
@@ -105,6 +106,7 @@ import com.example.ui.EthioFitnessViewModel
 import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.MedicalConditionModal
+import com.example.ui.components.SponsorSubmissionModal
 import com.example.ui.components.TelebirrUpgradeModal
 import com.example.ui.components.TrainerChatModal
 import com.example.ui.screens.DashboardScreen
@@ -298,7 +300,7 @@ private fun AuthenticatedAppRoot(
                                 .height(48.dp)
                                 .testTag("error_retry_button")
                         ) {
-                            Text(text = "Retry")
+                            Text(text = strings.retryBtn)
                         }
                         OutlinedButton(
                             onClick = onSignOut,
@@ -410,6 +412,9 @@ private fun EthioFitnessMainShell(
     val adminUnlocked by viewModel.adminUnlocked.collectAsStateWithLifecycle()
     val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
     val adminRequestsState by viewModel.adminRequestsState.collectAsStateWithLifecycle()
+    val adminSponsorshipsState by viewModel.adminSponsorshipsState.collectAsStateWithLifecycle()
+    val approvedSponsorships by viewModel.approvedSponsorshipsState.collectAsStateWithLifecycle()
+    val isSubmittingSponsor by viewModel.isSubmittingSponsor.collectAsStateWithLifecycle()
     val isAdminBusy by viewModel.isAdminBusy.collectAsStateWithLifecycle()
     val adminLastSyncedMillis by viewModel.adminLastSyncedMillis.collectAsStateWithLifecycle()
     val lastGeneratedOtpResult by viewModel.lastGeneratedOtpResult.collectAsStateWithLifecycle()
@@ -422,6 +427,7 @@ private fun EthioFitnessMainShell(
     val apiTokenStatusIsError by viewModel.apiTokenStatusIsError.collectAsStateWithLifecycle()
 
     var showMedicalModal by remember { mutableStateOf(false) }
+    var showSponsorModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
         viewModel.checkAndAutoExpireOnFeatureAccess()
@@ -478,12 +484,20 @@ private fun EthioFitnessMainShell(
                                     AppThemeMode.LIGHT -> Icons.Rounded.LightMode
                                     AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
                                 },
-                                contentDescription = "Switch display theme (${themeMode.label})",
+                                contentDescription = "${strings.appearanceTitle} (${EthioStrings.themeLabel(themeMode, strings)})",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Surface(
-                            onClick = { viewModel.openUpgradeModal() },
+                            onClick = {
+                                if (!subscriptionInfo.isPaidActive ||
+                                    subscriptionInfo.daysRemaining <= EthioFitnessRules.RENEWAL_WARNING_DAYS
+                                ) {
+                                    viewModel.openUpgradeModal()
+                                } else {
+                                    navigateTo(ROUTE_PROFILE)
+                                }
+                            },
                             shape = RoundedCornerShape(50),
                             color = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
                                 MaterialTheme.colorScheme.secondary
@@ -497,8 +511,8 @@ private fun EthioFitnessMainShell(
                                 text = when {
                                     subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM -> "PRO"
                                     subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY -> "ECO"
-                                    subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> "..."
-                                    else -> "FREE"
+                                    subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> strings.badgePending
+                                    else -> strings.badgeFree
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
@@ -572,7 +586,7 @@ private fun EthioFitnessMainShell(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 },
-                                label = { Text("Admin", maxLines = 1) },
+                                label = { Text(strings.navAdmin, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_admin_button")
                             )
                         }
@@ -607,7 +621,7 @@ private fun EthioFitnessMainShell(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 },
-                                label = { Text("Admin") },
+                                label = { Text(strings.navAdmin) },
                                 modifier = Modifier.testTag("nav_admin_button")
                             )
                         }
@@ -656,7 +670,9 @@ private fun EthioFitnessMainShell(
                                 onDeleteAlarm = { viewModel.deleteAlarm(it) },
                                 onDeleteMeal = { mealId -> viewModel.deleteMeal(mealId) },
                                 onNotifyMessage = { msg -> viewModel.showActionMessage(msg) },
-                                onUpdateWeight = { newKg -> viewModel.updateCurrentWeight(newKg) }
+                                onUpdateWeight = { newKg -> viewModel.updateCurrentWeight(newKg) },
+                                approvedSponsors = approvedSponsorships,
+                                onOpenAdvertiseModal = { showSponsorModal = true }
                             )
                         }
                         composable(ROUTE_SCANNER) {
@@ -736,7 +752,9 @@ private fun EthioFitnessMainShell(
                                 themeMode = themeMode,
                                 onThemeModeSelected = onThemeModeSelected,
                                 aiTokenConfig = aiTokenConfig,
-                                onOpenApiTokenModal = { viewModel.openApiTokenModal() }
+                                onOpenApiTokenModal = { viewModel.openApiTokenModal() },
+                                approvedSponsors = approvedSponsorships,
+                                onOpenAdvertiseModal = { showSponsorModal = true }
                             )
                         }
                         composable(ROUTE_SUPER_ADMIN) {
@@ -773,7 +791,29 @@ private fun EthioFitnessMainShell(
                                     navigateTo(ROUTE_DASHBOARD)
                                     onSignOut()
                                 },
-                                onNavigateBack = { navigateTo(ROUTE_DASHBOARD) }
+                                onNavigateBack = { navigateTo(ROUTE_DASHBOARD) },
+                                sponsorshipsState = adminSponsorshipsState,
+                                onAddSponsor = { name, headline, desc, addr, phone, web, amount, onDone ->
+                                    viewModel.adminAddSponsorship(
+                                        businessName = name,
+                                        headline = headline,
+                                        description = desc,
+                                        address = addr,
+                                        contactPhone = phone,
+                                        websiteUrl = web,
+                                        amountEtb = amount,
+                                        onSaved = onDone
+                                    )
+                                },
+                                onApproveSponsor = { id, name ->
+                                    viewModel.adminSetSponsorshipStatus(id, name, "approved")
+                                },
+                                onRejectSponsor = { id, name ->
+                                    viewModel.adminSetSponsorshipStatus(id, name, "rejected")
+                                },
+                                onDeleteSponsor = { id, name ->
+                                    viewModel.adminDeleteSponsorship(id, name)
+                                }
                             )
                         }
                     }
@@ -859,6 +899,29 @@ private fun EthioFitnessMainShell(
                 }
             },
             onDismiss = { showMedicalModal = false }
+        )
+    }
+
+    if (showSponsorModal) {
+        SponsorSubmissionModal(
+            strings = strings,
+            isSubmitting = isSubmittingSponsor,
+            onSubmit = { name, headline, desc, addr, phone, web, fileName, mimeType, sizeBytes, base64, onSuccess ->
+                viewModel.submitSponsorship(
+                    businessName = name,
+                    headline = headline,
+                    description = desc,
+                    address = addr,
+                    contactPhone = phone,
+                    websiteUrl = web,
+                    receiptFileName = fileName,
+                    receiptMimeType = mimeType,
+                    receiptSizeBytes = sizeBytes,
+                    receiptPreviewBase64 = base64,
+                    onSaved = onSuccess
+                )
+            },
+            onDismiss = { showSponsorModal = false }
         )
     }
 }

@@ -27,6 +27,7 @@ import com.example.model.MealBudgetTier
 import com.example.model.MealLog
 import com.example.model.PlanTier
 import com.example.model.ReminderCategory
+import com.example.model.Sponsorship
 import com.example.model.SubscriptionStatus
 import com.example.model.TrainerChatMessage
 import com.example.model.UiState
@@ -178,6 +179,12 @@ class EthioFitnessViewModel(
     private val _adminRequestsState = MutableStateFlow<UiState<List<VerificationRequest>>>(UiState.Success(emptyList()))
     val adminRequestsState: StateFlow<UiState<List<VerificationRequest>>> = _adminRequestsState.asStateFlow()
 
+    private val _adminSponsorshipsState = MutableStateFlow<UiState<List<Sponsorship>>>(UiState.Success(emptyList()))
+    val adminSponsorshipsState: StateFlow<UiState<List<Sponsorship>>> = _adminSponsorshipsState.asStateFlow()
+
+    private val _isSubmittingSponsor = MutableStateFlow(false)
+    val isSubmittingSponsor: StateFlow<Boolean> = _isSubmittingSponsor.asStateFlow()
+
     private val _isAdminBusy = MutableStateFlow(false)
     val isAdminBusy: StateFlow<Boolean> = _isAdminBusy.asStateFlow()
 
@@ -258,6 +265,15 @@ class EthioFitnessViewModel(
                 initialValue = UiState.Loading
             )
 
+    val approvedSponsorshipsState: StateFlow<List<Sponsorship>> =
+        _retryTrigger.flatMapLatest {
+            repository.observeApprovedSponsorships()
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
     val effectiveSubscription: StateFlow<EffectiveSubscriptionInfo> = combine(
         userProfileState,
         verificationRequestState
@@ -316,6 +332,20 @@ class EthioFitnessViewModel(
                     repository.autoExpireSubscriptionIfNeeded()
                 }
             }
+        }
+
+        // Sync daily subscription renewal reminder notifications (<= 10 days warning, <= 5 days urgent)
+        viewModelScope.launch {
+            combine(effectiveSubscription, _currentLanguage) { sub, lang -> sub to lang }
+                .collect { (sub, lang) ->
+                    EthioAlarmScheduler.syncSubscriptionRenewalReminder(
+                        context = getApplication(),
+                        isPaidActive = sub.isPaidActive,
+                        daysRemaining = sub.daysRemaining,
+                        planLabel = sub.planTier.label,
+                        language = lang
+                    )
+                }
         }
     }
 
@@ -1033,12 +1063,15 @@ class EthioFitnessViewModel(
             if (!_isSuperAdminAuthorized.value) {
                 _adminUsersState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
                 _adminRequestsState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
+                _adminSponsorshipsState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
                 return@launch
             }
             _adminUsersState.value = UiState.Loading
             _adminRequestsState.value = UiState.Loading
+            _adminSponsorshipsState.value = UiState.Loading
             val usersRes = repository.adminFetchAllUsers()
             val reqsRes = repository.adminFetchVerificationRequests()
+            val sponsorsRes = repository.adminFetchAllSponsorships()
             _adminUsersState.value = usersRes.fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.localizedMessage ?: "Admin access requires verified Admin Google account in Firestore.") }
@@ -1047,8 +1080,109 @@ class EthioFitnessViewModel(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.localizedMessage ?: "Failed to load verification requests.") }
             )
-            if (usersRes.isSuccess || reqsRes.isSuccess) {
+            _adminSponsorshipsState.value = sponsorsRes.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.localizedMessage ?: "Failed to load sponsorships.") }
+            )
+            if (usersRes.isSuccess || reqsRes.isSuccess || sponsorsRes.isSuccess) {
                 _adminLastSyncedMillis.value = System.currentTimeMillis()
+            }
+        }
+    }
+
+    fun submitSponsorship(
+        businessName: String,
+        headline: String,
+        description: String,
+        address: String,
+        contactPhone: String,
+        websiteUrl: String,
+        receiptFileName: String?,
+        receiptMimeType: String?,
+        receiptSizeBytes: Long?,
+        receiptPreviewBase64: String?,
+        onSaved: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmittingSponsor.value = true
+            val res = repository.submitSponsorshipRequest(
+                businessName = businessName,
+                headline = headline,
+                description = description,
+                address = address,
+                contactPhone = contactPhone,
+                websiteUrl = websiteUrl,
+                receiptFileName = receiptFileName,
+                receiptMimeType = receiptMimeType,
+                receiptSizeBytes = receiptSizeBytes,
+                receiptPreviewBase64 = receiptPreviewBase64
+            )
+            _isSubmittingSponsor.value = false
+            res.onSuccess {
+                _actionMessage.value = "Ad request submitted! Share receipt to @Ethiofitnesset for verification."
+                onSaved()
+            }.onFailure { err ->
+                _actionMessage.value = err.localizedMessage ?: "Could not submit sponsorship request."
+            }
+        }
+    }
+
+    fun adminAddSponsorship(
+        businessName: String,
+        headline: String,
+        description: String,
+        address: String,
+        contactPhone: String,
+        websiteUrl: String,
+        amountEtb: Int = EthioFitnessRules.SPONSORSHIP_PRICE_ETB,
+        onSaved: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isAdminBusy.value = true
+            val res = repository.adminCreateApprovedSponsorship(
+                businessName = businessName,
+                headline = headline,
+                description = description,
+                address = address,
+                contactPhone = contactPhone,
+                websiteUrl = websiteUrl,
+                amountEtb = amountEtb
+            )
+            _isAdminBusy.value = false
+            res.onSuccess {
+                _actionMessage.value = "Published verified sponsor: $businessName ($amountEtb ETB)"
+                onSaved()
+                refreshAdminData()
+            }.onFailure { err ->
+                _actionMessage.value = err.localizedMessage ?: "Failed to add sponsor."
+            }
+        }
+    }
+
+    fun adminSetSponsorshipStatus(sponsorId: String, businessName: String, newStatus: String) {
+        viewModelScope.launch {
+            _isAdminBusy.value = true
+            val res = repository.adminUpdateSponsorshipStatus(sponsorId, newStatus)
+            _isAdminBusy.value = false
+            res.onSuccess {
+                _actionMessage.value = "Updated $businessName status to $newStatus."
+                refreshAdminData()
+            }.onFailure { err ->
+                _actionMessage.value = err.localizedMessage ?: "Failed to update sponsor status."
+            }
+        }
+    }
+
+    fun adminDeleteSponsorship(sponsorId: String, businessName: String) {
+        viewModelScope.launch {
+            _isAdminBusy.value = true
+            val res = repository.adminDeleteSponsorship(sponsorId)
+            _isAdminBusy.value = false
+            res.onSuccess {
+                _actionMessage.value = "Deleted sponsor $businessName."
+                refreshAdminData()
+            }.onFailure { err ->
+                _actionMessage.value = err.localizedMessage ?: "Failed to delete sponsor."
             }
         }
     }

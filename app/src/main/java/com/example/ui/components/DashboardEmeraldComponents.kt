@@ -64,7 +64,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.AppLanguage
 import com.example.core.EthioHaptics
+import com.example.core.EthioStrings
+import com.example.core.LocalizedStrings
 import com.example.model.EffectiveSubscriptionInfo
 import com.example.model.MealLog
 import com.example.model.PlanTier
@@ -81,6 +84,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun HeroWelcomeActionCard(
+    strings: LocalizedStrings,
     firstName: String,
     goalLabel: String,
     subscriptionInfo: EffectiveSubscriptionInfo,
@@ -92,7 +96,6 @@ fun HeroWelcomeActionCard(
     val secondary = MaterialTheme.colorScheme.secondary
     val surface = MaterialTheme.colorScheme.surface
     val surfaceVar = MaterialTheme.colorScheme.surfaceVariant
-    val outline = MaterialTheme.colorScheme.outline
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -112,11 +115,11 @@ fun HeroWelcomeActionCard(
                         )
                     )
                 )
-                .padding(18.dp)
+                .padding(16.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -124,7 +127,7 @@ fun HeroWelcomeActionCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "READY TO TRAIN • ${goalLabel.uppercase()}",
+                        text = "${strings.heroReadyToTrain} • ${goalLabel.uppercase()}",
                         style = MaterialTheme.typography.labelMedium,
                         color = secondary,
                         fontWeight = FontWeight.ExtraBold,
@@ -134,12 +137,12 @@ fun HeroWelcomeActionCard(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
-                    HeroTierChip(subscriptionInfo = subscriptionInfo)
+                    HeroTierChip(strings = strings, subscriptionInfo = subscriptionInfo)
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = "Selam, $firstName!",
+                        text = "${strings.greetingPrefix}, $firstName!",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -147,9 +150,11 @@ fun HeroWelcomeActionCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Stay consistent with guided workouts & balanced Ethiopian nutrition.",
+                        text = strings.heroSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -169,7 +174,7 @@ fun HeroWelcomeActionCard(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(48.dp)
                             .testTag("hero_ai_scan_button")
                     ) {
                         Icon(
@@ -178,7 +183,7 @@ fun HeroWelcomeActionCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("AI Food Scan", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(strings.heroAiFoodScanBtn, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = {
@@ -192,7 +197,7 @@ fun HeroWelcomeActionCard(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(48.dp)
                             .testTag("hero_start_workout_button")
                     ) {
                         Icon(
@@ -201,7 +206,7 @@ fun HeroWelcomeActionCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Start Workout", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(strings.heroStartWorkoutBtn, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -210,15 +215,18 @@ fun HeroWelcomeActionCard(
 }
 
 @Composable
-private fun HeroTierChip(subscriptionInfo: EffectiveSubscriptionInfo) {
+private fun HeroTierChip(
+    strings: LocalizedStrings,
+    subscriptionInfo: EffectiveSubscriptionInfo
+) {
     val label = when {
         subscriptionInfo.status == SubscriptionStatus.ACTIVE && subscriptionInfo.planTier == PlanTier.PREMIUM ->
             "PRO • ${subscriptionInfo.daysRemaining}d"
         subscriptionInfo.status == SubscriptionStatus.ACTIVE && subscriptionInfo.planTier == PlanTier.ECONOMY ->
             "ECO • ${subscriptionInfo.daysRemaining}d"
-        subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> "PENDING"
-        subscriptionInfo.status == SubscriptionStatus.EXPIRED -> "EXPIRED"
-        else -> "FREE"
+        subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> strings.badgePending
+        subscriptionInfo.status == SubscriptionStatus.EXPIRED -> strings.badgeExpired
+        else -> strings.badgeFree
     }
     val accent = when {
         subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM -> MaterialTheme.colorScheme.secondary
@@ -245,6 +253,7 @@ private fun HeroTierChip(subscriptionInfo: EffectiveSubscriptionInfo) {
  */
 @Composable
 fun DashboardKpiGrid(
+    strings: LocalizedStrings,
     consumedCalories: Int,
     dailyCalorieGoal: Int,
     glassesToday: Int,
@@ -258,20 +267,20 @@ fun DashboardKpiGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             KpiStatCard(
-                label = "Calories Logged",
+                label = strings.kpiCaloriesLogged,
                 value = "$consumedCalories",
                 unit = "kcal",
-                subtitle = "$remaining kcal remaining",
+                subtitle = "$remaining ${strings.kpiRemainingSuffix}",
                 icon = Icons.Rounded.LocalFireDepartment,
                 iconTint = MaterialTheme.colorScheme.secondary,
                 unitColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
             KpiStatCard(
-                label = "Hydration Today",
+                label = strings.kpiHydrationToday,
                 value = "$glassesToday",
                 unit = "/ 8",
-                subtitle = if (glassesToday >= 8) "Daily goal reached!" else "Daily goal: 8 glasses",
+                subtitle = if (glassesToday >= 8) strings.kpiGoalReached else "${strings.kpiDailyGoalPrefix}: 8 ${strings.glassesUnit}",
                 icon = Icons.Rounded.WaterDrop,
                 iconTint = MaterialTheme.colorScheme.primary,
                 unitColor = MaterialTheme.colorScheme.secondary,
@@ -283,20 +292,20 @@ fun DashboardKpiGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             KpiStatCard(
-                label = "Current Weight",
+                label = strings.kpiCurrentWeight,
                 value = "%.1f".format(currentWeightKg),
                 unit = "kg",
-                subtitle = "Goal: $dailyCalorieGoal kcal/day",
+                subtitle = "${strings.kpiGoalPrefix}: $dailyCalorieGoal kcal",
                 icon = Icons.Rounded.MonitorWeight,
                 iconTint = MaterialTheme.colorScheme.primary,
                 unitColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
             KpiStatCard(
-                label = "Workout Streak",
+                label = strings.kpiWorkoutStreak,
                 value = "$workoutStreak",
-                unit = "days",
-                subtitle = if (workoutStreak > 0) "Keep it going!" else "Log today's session",
+                unit = strings.kpiDaysUnit,
+                subtitle = if (workoutStreak > 0) strings.kpiKeepGoing else strings.kpiLogToday,
                 icon = Icons.Rounded.EmojiEvents,
                 iconTint = MaterialTheme.colorScheme.secondary,
                 unitColor = MaterialTheme.colorScheme.secondary,
@@ -393,6 +402,7 @@ private fun KpiStatCard(
  */
 @Composable
 fun WeeklyProgressTrackerCard(
+    strings: LocalizedStrings,
     dailyCalorieGoal: Int,
     recentMeals: List<MealLog>,
     recentWorkouts: List<WorkoutLog>
@@ -431,8 +441,8 @@ fun WeeklyProgressTrackerCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -441,12 +451,12 @@ fun WeeklyProgressTrackerCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Weekly Progress Tracker",
+                        text = strings.weeklyChartTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Calories logged & daily target (last 7 days)",
+                        text = strings.weeklyChartSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -456,7 +466,7 @@ fun WeeklyProgressTrackerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LegendDot(color = primary, label = "kcal")
-                    LegendDot(color = secondary, label = "goal")
+                    LegendDot(color = secondary, label = strings.weeklyChartGoalLegend)
                 }
             }
 
@@ -561,6 +571,7 @@ private fun LegendDot(color: Color, label: String) {
  */
 @Composable
 fun LogTodaysProgressCard(
+    strings: LocalizedStrings,
     currentWeightKg: Double,
     onSaveWeight: (Double) -> Unit,
     onAddWaterGlass: () -> Unit,
@@ -579,71 +590,59 @@ fun LogTodaysProgressCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Log Today's Progress",
+                    text = strings.logTodayTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Update your weight or jump straight into activity logging.",
+                    text = strings.logTodaySubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "New Weight (kg)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = weightInput,
+                    onValueChange = { weightInput = it },
+                    label = { Text(strings.newWeightLabel) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_weight_input")
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Button(
+                    onClick = {
+                        val parsed = weightInput.trim().toDoubleOrNull()
+                        if (parsed != null && parsed in 25.0..350.0) {
+                            EthioHaptics.success(view)
+                            onSaveWeight(parsed)
+                        }
+                    },
+                    enabled = (weightInput.trim().toDoubleOrNull() ?: 0.0) in 25.0..350.0,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("quick_save_weight_button")
                 ) {
-                    OutlinedTextField(
-                        value = weightInput,
-                        onValueChange = { weightInput = it },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_weight_input")
-                    )
-                    Button(
-                        onClick = {
-                            val parsed = weightInput.trim().toDoubleOrNull()
-                            if (parsed != null && parsed in 25.0..350.0) {
-                                EthioHaptics.success(view)
-                                onSaveWeight(parsed)
-                            }
-                        },
-                        enabled = (weightInput.trim().toDoubleOrNull() ?: 0.0) in 25.0..350.0,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .height(52.dp)
-                            .testTag("quick_save_weight_button")
-                    ) {
-                        Text("Save", fontWeight = FontWeight.Bold)
-                    }
+                    Text(strings.saveBtn, fontWeight = FontWeight.Bold)
                 }
             }
-
-            Text(
-                text = "Quick Actions",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -663,7 +662,7 @@ fun LogTodaysProgressCard(
                 ) {
                     Icon(Icons.Rounded.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("+1 Glass Water", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(strings.plusOneGlassWater, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = {
@@ -679,7 +678,7 @@ fun LogTodaysProgressCard(
                 ) {
                     Icon(Icons.Rounded.FitnessCenter, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Log Workout", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(strings.logWorkoutBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

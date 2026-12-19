@@ -66,9 +66,10 @@ import com.example.model.EffectiveSubscriptionInfo
 import com.example.model.EthioReminderAlarm
 import com.example.model.PlanTier
 import com.example.model.ReminderCategory
+import com.example.model.Sponsorship
 import com.example.model.SubscriptionStatus
 import com.example.model.UserProfile
-import com.example.ui.components.LocalPartnershipsCard
+import com.example.ui.components.PaidSponsorsMarketplaceSection
 import com.example.ui.components.ProfileHeroCard
 import com.example.ui.components.TimeMakerAlarmsSection
 
@@ -106,7 +107,9 @@ fun ProfileAndSubscriptionScreen(
     themeMode: AppThemeMode = AppThemeMode.DARK,
     onThemeModeSelected: (AppThemeMode) -> Unit = {},
     aiTokenConfig: AiTokenConfig = AiTokenConfig(),
-    onOpenApiTokenModal: () -> Unit = {}
+    onOpenApiTokenModal: () -> Unit = {},
+    approvedSponsors: List<Sponsorship> = emptyList(),
+    onOpenAdvertiseModal: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
@@ -156,6 +159,7 @@ fun ProfileAndSubscriptionScreen(
         ) {
             item {
                 ProfileHeroCard(
+                    strings = strings,
                     profile = profile,
                     subscriptionInfo = subscriptionInfo
                 )
@@ -163,10 +167,20 @@ fun ProfileAndSubscriptionScreen(
 
             // Current Status Card
             item {
+                val isRenewalWindow = subscriptionInfo.isPaidActive &&
+                    subscriptionInfo.daysRemaining in 1..EthioFitnessRules.RENEWAL_WARNING_DAYS
+                val isUrgentWindow = subscriptionInfo.isPaidActive &&
+                    subscriptionInfo.daysRemaining in 1..EthioFitnessRules.RENEWAL_URGENT_DAYS
+                val statusBorderColor = when {
+                    isUrgentWindow -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                    isRenewalWindow -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
+                    subscriptionInfo.isPaidActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                }
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f))
+                    border = BorderStroke(1.dp, statusBorderColor)
                 ) {
                     Column(
                         modifier = Modifier
@@ -181,24 +195,25 @@ fun ProfileAndSubscriptionScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.WorkspacePremium,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
+                                    tint = if (isUrgentWindow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                                 )
                                 Text(
-                                    text = "${subscriptionInfo.planTier.label} • ${subscriptionInfo.status.label}",
+                                    text = "${EthioStrings.planTierLabel(subscriptionInfo.planTier, strings)} • ${EthioStrings.subscriptionStatusLabel(subscriptionInfo.status, strings)}",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             if (subscriptionInfo.isPaidActive) {
                                 Text(
-                                    text = "${subscriptionInfo.daysRemaining}d left",
+                                    text = "${subscriptionInfo.daysRemaining} ${strings.daysLeftLabel}",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = if (isUrgentWindow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -206,10 +221,9 @@ fun ProfileAndSubscriptionScreen(
 
                         Text(
                             text = when {
-                                subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM ->
-                                    "${subscriptionInfo.billingCycle.label} Premium active: Unlimited Scanner + Full 2.1 Minerals, Daily Meal Prep, Guided Video Training & Unlimited Trainer AI."
-                                subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY ->
-                                    "${subscriptionInfo.billingCycle.label} Economy active: Food Scanner (${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit}), Full 2.1 Minerals & Limited Trainer AI (${subscriptionInfo.chatRemainingToday}/${subscriptionInfo.dailyChatLimit})."
+                                isUrgentWindow -> "${strings.renewalBannerUrgentTitle} • ${strings.renewalBannerUrgentBody}"
+                                isRenewalWindow -> "${strings.renewalBannerSoonTitle} • ${strings.renewalBannerSoonBodyPrefix} ${subscriptionInfo.daysRemaining} ${strings.daysLeftLabel}"
+                                subscriptionInfo.isPaidActive -> "${strings.activePlanCalmTitle} • ${strings.activePlanCalmBody}"
                                 subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION ->
                                     strings.pendingBannerDesc
                                 subscriptionInfo.status == SubscriptionStatus.EXPIRED ->
@@ -220,6 +234,59 @@ fun ProfileAndSubscriptionScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        // Show Renew button ONLY when inside the <=10 day renewal window
+                        if (isRenewalWindow) {
+                            Button(
+                                onClick = { onOpenUpgradeModal(subscriptionInfo.planTier) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isUrgentWindow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                                    contentColor = if (isUrgentWindow) MaterialTheme.colorScheme.onError else Color(0xFF1F1300)
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("profile_renew_subscription_button")
+                            ) {
+                                Text(strings.renewNowBtn, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Medical Condition & Medications Card (moved from Home to Profile)
+            item {
+                Surface(
+                    onClick = onOpenMedicalModal,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                    modifier = Modifier.testTag("profile_medical_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalHospital,
+                            contentDescription = strings.medicalTitle,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.medicalTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            val cond = profile.medicalCondition?.takeIf { it.isNotBlank() } ?: strings.medicalSummaryNone
+                            val meds = profile.medications?.takeIf { it.isNotBlank() } ?: strings.medicalSummaryNone
+                            Text(
+                                text = "${strings.medicalConditionShort}: $cond • ${strings.medsShort}: $meds",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -378,12 +445,12 @@ fun ProfileAndSubscriptionScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "AI API Token & Key",
+                                text = strings.apiTokenTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Active: ${aiTokenConfig.activeEngineLabel}" +
+                                text = "${strings.apiTokenActivePrefix} ${aiTokenConfig.activeEngineLabel}" +
                                     if (aiTokenConfig.hasGeminiKey) " (${aiTokenConfig.maskedKey})" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -396,7 +463,7 @@ fun ProfileAndSubscriptionScreen(
                                 .height(48.dp)
                                 .testTag("open_api_token_button")
                         ) {
-                            Text(if (aiTokenConfig.hasGeminiKey || aiTokenConfig.hasDebugToken) "Manage" else "Add Key")
+                            Text(if (aiTokenConfig.hasGeminiKey || aiTokenConfig.hasDebugToken) strings.apiTokenManageBtn else strings.apiTokenAddBtn)
                         }
                     }
                 }
@@ -430,12 +497,12 @@ fun ProfileAndSubscriptionScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Appearance / Theme",
+                                    text = strings.appearanceTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Choose Dark, Light, or System display mode",
+                                    text = strings.appearanceSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -450,7 +517,12 @@ fun ProfileAndSubscriptionScreen(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onThemeModeSelected(mode) },
-                                    label = { Text(mode.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                    label = {
+                                        Text(
+                                            EthioStrings.themeLabel(mode, strings),
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = when (mode) {
@@ -473,14 +545,39 @@ fun ProfileAndSubscriptionScreen(
             }
 
             // 3-Tier Monthly & Annual Pricing Comparison Section
+            // Hide "Subscribe Again" CTAs while paid subscription is active with >10 days left
             item {
+                val hideSubscribeCtas = subscriptionInfo.isPaidActive &&
+                    subscriptionInfo.daysRemaining > EthioFitnessRules.RENEWAL_WARNING_DAYS
+                val inRenewalWindow = subscriptionInfo.isPaidActive &&
+                    subscriptionInfo.daysRemaining in 1..EthioFitnessRules.RENEWAL_WARNING_DAYS
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(strings.comparePlansTitle, style = MaterialTheme.typography.titleLarge)
+
+                    if (hideSubscribeCtas) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "${strings.activePlanCalmTitle} • ${subscriptionInfo.daysRemaining} ${strings.daysLeftLabel}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
 
                     TierComparisonCard(
                         title = strings.freeTierTitle,
                         subtitle = "0 ETB • Basic Start",
                         isActive = subscriptionInfo.planTier == PlanTier.FREE && !subscriptionInfo.isPaidActive,
+                        activeBadgeLabel = strings.activeLabel,
                         accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         features = listOf(
                             true to "Profile & Daily Calorie/Macro Target",
@@ -496,6 +593,7 @@ fun ProfileAndSubscriptionScreen(
                         title = strings.economyTierTitle,
                         subtitle = "100 ETB/mo • 1,000 ETB/yr (Save 200 ETB!)",
                         isActive = subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY,
+                        activeBadgeLabel = strings.activeLabel,
                         accentColor = MaterialTheme.colorScheme.primary,
                         features = listOf(
                             true to "AI Food Camera Scanner (5 scans/day)",
@@ -504,10 +602,12 @@ fun ProfileAndSubscriptionScreen(
                             true to "Core Calorie, Macro Diary & Ethiopian Guide",
                             false to "No Daily Meal Prep, Gym Workouts or Video Courses"
                         ),
-                        ctaText = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY) {
-                            strings.currentPlanBadge
-                        } else {
-                            strings.chooseEconomy
+                        ctaText = when {
+                            hideSubscribeCtas -> null
+                            inRenewalWindow && subscriptionInfo.planTier == PlanTier.ECONOMY -> strings.renewNowBtn
+                            inRenewalWindow -> null
+                            subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY -> null
+                            else -> strings.chooseEconomy
                         },
                         onSelect = { onOpenUpgradeModal(PlanTier.ECONOMY) }
                     )
@@ -516,6 +616,7 @@ fun ProfileAndSubscriptionScreen(
                         title = strings.premiumTierTitle,
                         subtitle = "300 ETB/mo • 3,200 ETB/yr (Save 400 ETB!)",
                         isActive = subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM,
+                        activeBadgeLabel = strings.activeLabel,
                         accentColor = MaterialTheme.colorScheme.secondary,
                         features = listOf(
                             true to "Unlimited AI Food Camera + Full 2.1 Nutrients by Gram",
@@ -523,55 +624,24 @@ fun ProfileAndSubscriptionScreen(
                             true to "Guided Workout Video Training + Targeted Muscle Plans",
                             true to "Unlimited 24/7 Gemini 'Trainer' AI & 7-Day Analytics"
                         ),
-                        ctaText = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
-                            strings.currentPlanBadge
-                        } else {
-                            strings.choosePremium
+                        ctaText = when {
+                            hideSubscribeCtas -> null
+                            inRenewalWindow && subscriptionInfo.planTier == PlanTier.PREMIUM -> strings.renewNowBtn
+                            inRenewalWindow -> null
+                            subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM -> null
+                            else -> strings.choosePremium
                         },
                         onSelect = { onOpenUpgradeModal(PlanTier.PREMIUM) }
                     )
                 }
             }
 
-            // Medical Condition & Medications Card
+            // Paid Sponsors & Ads Marketplace (1,500 ETB/mo)
             item {
-                Surface(
-                    onClick = onOpenMedicalModal,
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalHospital,
-                            contentDescription = strings.medicalTitle,
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.medicalTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            val cond = profile.medicalCondition?.takeIf { it.isNotBlank() } ?: "None"
-                            val meds = profile.medications?.takeIf { it.isNotBlank() } ?: "None"
-                            Text(
-                                text = "Condition: $cond • Meds: $meds",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            // EthioFitness Local Partnerships & Member Discounts
-            item {
-                LocalPartnershipsCard(
-                    subscriptionInfo = subscriptionInfo,
-                    onOpenUpgrade = { onOpenUpgradeModal(PlanTier.PREMIUM) }
+                PaidSponsorsMarketplaceSection(
+                    strings = strings,
+                    sponsors = approvedSponsors,
+                    onOpenAdvertiseModal = onOpenAdvertiseModal
                 )
             }
 
@@ -821,6 +891,7 @@ private fun TierComparisonCard(
     title: String,
     subtitle: String,
     isActive: Boolean,
+    activeBadgeLabel: String,
     accentColor: Color,
     features: List<Pair<Boolean, String>>,
     ctaText: String?,
@@ -855,7 +926,7 @@ private fun TierComparisonCard(
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "ACTIVE",
+                            text = activeBadgeLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = accentColor,
                             fontWeight = FontWeight.Bold,

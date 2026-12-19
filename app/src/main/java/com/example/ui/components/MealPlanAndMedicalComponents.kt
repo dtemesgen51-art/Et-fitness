@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Lock
@@ -529,10 +532,13 @@ fun TimeMakerAlarmsSection(
     alarms: List<EthioReminderAlarm>,
     onToggleAlarm: (Int) -> Unit,
     onAddAlarm: (ReminderCategory, String, Int, Int) -> Unit,
-    onDeleteAlarm: (Int) -> Unit
+    onDeleteAlarm: (Int) -> Unit,
+    initiallyExpanded: Boolean = false
 ) {
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var isExpanded by remember { mutableStateOf(initiallyExpanded) }
+    val activeCount = remember(alarms) { alarms.count { it.enabled } }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -547,23 +553,27 @@ fun TimeMakerAlarmsSection(
     }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(vertical = 4.dp)
+                    .testTag("alarms_toggle_expand_row"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
@@ -571,12 +581,29 @@ fun TimeMakerAlarmsSection(
                         contentDescription = strings.alarmsTitle,
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = strings.alarmsTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = strings.alarmsTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "$activeCount ${strings.alarmsActiveCountSuffix} • " +
+                                if (isExpanded) strings.alarmsTapToCollapse else strings.alarmsTapToExpand,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (isExpanded) strings.alarmsTapToCollapse else strings.alarmsTapToExpand,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (isExpanded) {
                 OutlinedButton(
                     onClick = {
                         ensureNotificationPermission()
@@ -584,6 +611,7 @@ fun TimeMakerAlarmsSection(
                     },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
+                        .fillMaxWidth()
                         .height(48.dp)
                         .testTag("open_add_alarm_button")
                 ) {
@@ -591,65 +619,65 @@ fun TimeMakerAlarmsSection(
                     Spacer(Modifier.width(4.dp))
                     Text(strings.addAlarmBtn)
                 }
-            }
 
-            alarms.forEach { alarm ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                alarms.forEach { alarm ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                     ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = when (alarm.category) {
-                                    ReminderCategory.WATER -> Icons.Rounded.WaterDrop
-                                    ReminderCategory.EXERCISE -> Icons.Rounded.FitnessCenter
-                                    ReminderCategory.MEAL_MEDS -> Icons.Rounded.Medication
-                                    ReminderCategory.CUSTOM -> Icons.Rounded.Alarm
-                                },
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text(
-                                    text = "%02d:%02d".format(alarm.hour, alarm.minute),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = alarm.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(
-                                checked = alarm.enabled,
-                                onCheckedChange = {
-                                    ensureNotificationPermission()
-                                    onToggleAlarm(alarm.id)
-                                },
-                                modifier = Modifier.testTag("alarm_switch_${alarm.id}")
-                            )
-                            IconButton(
-                                onClick = { onDeleteAlarm(alarm.id) },
-                                modifier = Modifier.testTag("delete_alarm_${alarm.id}")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete alarm"
+                                    imageVector = when (alarm.category) {
+                                        ReminderCategory.WATER -> Icons.Rounded.WaterDrop
+                                        ReminderCategory.EXERCISE -> Icons.Rounded.FitnessCenter
+                                        ReminderCategory.MEAL_MEDS -> Icons.Rounded.Medication
+                                        ReminderCategory.CUSTOM -> Icons.Rounded.Alarm
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
+                                Column {
+                                    Text(
+                                        text = "%02d:%02d".format(alarm.hour, alarm.minute),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = alarm.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(
+                                    checked = alarm.enabled,
+                                    onCheckedChange = {
+                                        ensureNotificationPermission()
+                                        onToggleAlarm(alarm.id)
+                                    },
+                                    modifier = Modifier.testTag("alarm_switch_${alarm.id}")
+                                )
+                                IconButton(
+                                    onClick = { onDeleteAlarm(alarm.id) },
+                                    modifier = Modifier.testTag("delete_alarm_${alarm.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = strings.deleteBtn
+                                    )
+                                }
                             }
                         }
                     }

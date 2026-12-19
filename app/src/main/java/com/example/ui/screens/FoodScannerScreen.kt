@@ -216,7 +216,7 @@ fun FoodScannerScreen(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = "Snap a dish for real AI calories, macros & micronutrients.",
+                                    text = strings.scannerSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -330,7 +330,7 @@ fun FoodScannerScreen(
                                     // Optional Ethiopian Dish Hint chips
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
-                                            text = "Dish Hint (Optional)",
+                                            text = strings.dishHintLabel,
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.SemiBold

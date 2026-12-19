@@ -80,7 +80,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.core.AppLanguage
 import com.example.core.EthioHaptics
+import com.example.core.EthioStrings
+import com.example.core.LocalizedStrings
 import com.example.core.VideoCourseCatalog
 import com.example.model.VideoWorkoutCourse
 import kotlinx.coroutines.Dispatchers
@@ -177,7 +180,8 @@ fun YouTubeThumbnailImage(
  */
 @Composable
 fun HomeWorkoutVideoLibrarySection(
-    onOpenAllWorkouts: () -> Unit
+    onOpenAllWorkouts: () -> Unit,
+    strings: LocalizedStrings = EthioStrings.forLanguage(AppLanguage.EN)
 ) {
     val view = LocalView.current
     var selectedSection by remember { mutableStateOf<String?>(null) }
@@ -203,17 +207,17 @@ fun HomeWorkoutVideoLibrarySection(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.VideoLibrary,
-                    contentDescription = "Guided Workout Videos",
+                    contentDescription = strings.guidedVideosTitle,
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Column {
                     Text(
-                        text = "Guided Workout Videos",
+                        text = strings.guidedVideosTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${displayedCourses.size} curated sessions • Play inside app",
+                        text = "${displayedCourses.size} ${strings.guidedVideosSubtitle}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -226,7 +230,7 @@ fun HomeWorkoutVideoLibrarySection(
                 },
                 modifier = Modifier.testTag("home_videos_see_all_button")
             ) {
-                Text("Workouts")
+                Text(strings.navWorkouts)
             }
         }
 
@@ -243,7 +247,7 @@ fun HomeWorkoutVideoLibrarySection(
                     EthioHaptics.tap(view)
                     selectedSection = null
                 },
-                label = { Text("All (${VideoCourseCatalog.courses.size})") },
+                label = { Text("${strings.allLabel} (${VideoCourseCatalog.courses.size})") },
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("home_video_chip_all")
@@ -256,7 +260,7 @@ fun HomeWorkoutVideoLibrarySection(
                         EthioHaptics.tap(view)
                         selectedSection = section
                     },
-                    label = { Text("${VideoCourseCatalog.shortLabelForSection(section)} ($count)") },
+                    label = { Text("${EthioStrings.videoSectionDisplay(section, strings)} ($count)") },
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("home_video_chip_${section.lowercase().take(10).replace(" ", "_")}")

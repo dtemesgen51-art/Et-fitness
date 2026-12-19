@@ -96,35 +96,21 @@ import com.example.model.MealBudgetTier
 import com.example.model.MealLog
 import com.example.model.PlanTier
 import com.example.model.ReminderCategory
+import com.example.model.Sponsorship
 import com.example.model.SubscriptionStatus
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WorkoutLog
 import com.example.ui.components.DailyMealPlanCard
 import com.example.ui.components.DashboardKpiGrid
-import com.example.ui.components.EthiopianNutritionTipsCard
 import com.example.ui.components.HeroWelcomeActionCard
+import com.example.ui.components.HomeSponsoredStrip
 import com.example.ui.components.HomeWorkoutVideoLibrarySection
 import com.example.ui.components.LogTodaysProgressCard
 import com.example.ui.components.TimeMakerAlarmsSection
 import com.example.ui.components.WeeklyProgressTrackerCard
 import com.example.ui.components.WeeklyReportCard
 import kotlin.math.roundToInt
-
-private data class EthioMealGuideItem(
-    val name: String,
-    val portion: String,
-    val kcal: Int,
-    val proteinG: Int
-)
-
-private val ethiopianCalorieGuide = listOf(
-    EthioMealGuideItem("Injera + Shiro Wat", "1 Injera + 1.5 cups", 520, 18),
-    EthioMealGuideItem("Beef Tibs + Injera", "180g lean tibs", 450, 32),
-    EthioMealGuideItem("Beyaynetu Platter", "Mixed lentils & greens", 580, 21),
-    EthioMealGuideItem("Doro Wat + 1 Egg", "1 drumstick + sauce", 680, 34),
-    EthioMealGuideItem("Lean Kitfo + Ayib", "160g + cottage cheese", 610, 36)
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -152,7 +138,9 @@ fun DashboardScreen(
     onDeleteAlarm: (Int) -> Unit,
     onDeleteMeal: (String) -> Unit,
     onNotifyMessage: (String) -> Unit,
-    onUpdateWeight: (Double) -> Unit = {}
+    onUpdateWeight: (Double) -> Unit = {},
+    approvedSponsors: List<Sponsorship> = emptyList(),
+    onOpenAdvertiseModal: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -217,6 +205,7 @@ fun DashboardScreen(
             item {
                 val firstName = profile.fullName.substringBefore(" ").ifBlank { "Athlete" }
                 HeroWelcomeActionCard(
+                    strings = strings,
                     firstName = firstName,
                     goalLabel = EthioStrings.goalDisplay(profile.fitnessGoal, strings),
                     subscriptionInfo = subscriptionInfo,
@@ -225,154 +214,65 @@ fun DashboardScreen(
                 )
             }
 
-            // 2x2 Real KPI Stat Grid
-            item {
-                DashboardKpiGrid(
-                    consumedCalories = consumedCalories,
-                    dailyCalorieGoal = safeCalorieGoal,
-                    glassesToday = glassesToday,
-                    currentWeightKg = profile.weightKg,
-                    workoutStreak = profile.workoutStreak
-                )
-            }
+            // Conditional Subscription / Renewal Reminder Banner:
+            // - Active paid plan with >10 days left: NO subscribe/upgrade button or banner!
+            // - Active paid plan with 6..10 days left: amber renewal reminder banner
+            // - Active paid plan with <=5 days left: urgent coral/red renewal reminder banner
+            // - Inactive (Free / Pending / Expired): status banner with upgrade button
+            val inRenewalWindow = subscriptionInfo.isPaidActive &&
+                subscriptionInfo.daysRemaining in 1..EthioFitnessRules.RENEWAL_WARNING_DAYS
+            val isUrgentRenewal = subscriptionInfo.isPaidActive &&
+                subscriptionInfo.daysRemaining in 1..EthioFitnessRules.RENEWAL_URGENT_DAYS
 
-            // Weekly Progress Tracker (7-day real calorie bars + gold goal line)
-            item {
-                WeeklyProgressTrackerCard(
-                    dailyCalorieGoal = safeCalorieGoal,
-                    recentMeals = recentMeals,
-                    recentWorkouts = recentWorkouts
-                )
-            }
-
-            // Log Today's Progress (Firestore weight update + instant actions)
-            item {
-                LogTodaysProgressCard(
-                    currentWeightKg = profile.weightKg,
-                    onSaveWeight = onUpdateWeight,
-                    onAddWaterGlass = onAddWaterGlass,
-                    onOpenWorkouts = onOpenWorkouts
-                )
-            }
-
-            // Ethiopian Nutrition & Portion Tips
-            item {
-                EthiopianNutritionTipsCard(onOpenScanner = onOpenScanner)
-            }
-
-            // Quick Goal & Muscle Focus + Medical Button Row
-            item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.goalLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    EthioHaptics.tap(view)
-                                    onOpenMedicalModal()
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("dashboard_medical_button")
-                            ) {
-                                Icon(Icons.Rounded.LocalHospital, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(strings.medicalTitle, maxLines = 1)
-                            }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            EthioFitnessRules.GOAL_OPTIONS.forEach { goal ->
-                                FilterChip(
-                                    selected = profile.fitnessGoal.equals(goal, ignoreCase = true),
-                                    onClick = {
-                                        EthioHaptics.tap(view)
-                                        val muscle = if (goal == "Muscle Gain") {
-                                            profile.targetMuscleGroup ?: "Abs"
-                                        } else {
-                                            null
-                                        }
-                                        onSelectGoalAndMuscle(goal, muscle)
-                                    },
-                                    label = { Text(EthioStrings.goalDisplay(goal, strings)) },
-                                    modifier = Modifier.testTag("dash_goal_${goal.lowercase().replace(" ", "_")}")
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = profile.fitnessGoal.equals("Muscle Gain", ignoreCase = true),
-                            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(220)),
-                            exit = shrinkVertically() + fadeOut(tween(160))
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = strings.targetMuscleLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    EthioFitnessRules.TARGET_MUSCLE_OPTIONS.forEach { muscle ->
-                                        FilterChip(
-                                            selected = profile.targetMuscleGroup.equals(muscle, ignoreCase = true),
-                                            onClick = {
-                                                EthioHaptics.tap(view)
-                                                onSelectGoalAndMuscle("Muscle Gain", muscle)
-                                            },
-                                            label = { Text(muscle) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Subscription Status Banner (when not active Premium)
-            if (!subscriptionInfo.isPaidActive || subscriptionInfo.planTier == PlanTier.ECONOMY) {
+            if (inRenewalWindow || !subscriptionInfo.isPaidActive) {
                 item {
+                    val containerColor = if (isUrgentRenewal) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    }
+                    val borderColor = if (isUrgentRenewal) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                    }
+                    val titleColor = if (isUrgentRenewal) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    }
+                    val btnContainerColor = if (isUrgentRenewal) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    }
+                    val btnContentColor = if (isUrgentRenewal) {
+                        MaterialTheme.colorScheme.onError
+                    } else {
+                        Color(0xFF1F1300)
+                    }
+
                     val bannerTitle = when {
+                        isUrgentRenewal -> strings.renewalBannerUrgentTitle
+                        inRenewalWindow -> strings.renewalBannerSoonTitle
                         subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> strings.pendingBannerTitle
                         subscriptionInfo.status == SubscriptionStatus.EXPIRED -> strings.expiredBannerTitle
-                        subscriptionInfo.planTier == PlanTier.ECONOMY -> "${strings.economyTierTitle} (${subscriptionInfo.daysRemaining}d)"
                         else -> strings.freeBannerTitle
                     }
                     val bannerDesc = when {
+                        isUrgentRenewal -> "${subscriptionInfo.daysRemaining} ${strings.daysLeftLabel} • ${strings.renewalBannerUrgentBody}"
+                        inRenewalWindow -> "${strings.renewalBannerSoonBodyPrefix} ${subscriptionInfo.daysRemaining} ${strings.daysLeftLabel}"
                         subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> strings.pendingBannerDesc
                         subscriptionInfo.status == SubscriptionStatus.EXPIRED -> strings.expiredBannerDesc
-                        subscriptionInfo.planTier == PlanTier.ECONOMY ->
-                            "Scans: ${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit} • Trainer AI: ${subscriptionInfo.chatRemainingToday}/${subscriptionInfo.dailyChatLimit} msgs left today. Upgrade to Premium for Meal Plans, Gym & Video Courses."
                         else -> strings.freeBannerDesc
                     }
+                    val btnLabel = if (inRenewalWindow) strings.renewNowBtn else strings.upgradeNow
+                    val targetTier = if (inRenewalWindow) subscriptionInfo.planTier else PlanTier.PREMIUM
+
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
+                        color = containerColor,
+                        border = BorderStroke(1.dp, borderColor)
                     ) {
                         Row(
                             modifier = Modifier
@@ -386,360 +286,82 @@ fun DashboardScreen(
                                     text = bannerTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    color = titleColor
                                 )
                                 Text(
                                     text = bannerDesc,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f)
+                                    color = titleColor.copy(alpha = 0.9f)
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
                             Button(
                                 onClick = {
-                                    onOpenUpgradeModal(PlanTier.PREMIUM)
+                                    onOpenUpgradeModal(targetTier)
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = Color(0xFF1F1300)
+                                    containerColor = btnContainerColor,
+                                    contentColor = btnContentColor
                                 ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .height(48.dp)
-                                    .testTag("dashboard_upgrade_button")
+                                    .testTag(if (inRenewalWindow) "dashboard_renew_button" else "dashboard_upgrade_button")
                             ) {
-                                Text(strings.upgradeNow, fontWeight = FontWeight.Bold)
+                                Text(btnLabel, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
 
-            // Calorie Ring + Macros + Interactive Nutrition Goal Checker + Streak Card
+            // 2x2 Real KPI Stat Grid
             item {
-                val nutritionGoalBorderColor by animateColorAsState(
-                    targetValue = if (calorieGoalReached) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
-                    },
-                    animationSpec = tween(280),
-                    label = "nutrition_card_border"
+                DashboardKpiGrid(
+                    strings = strings,
+                    consumedCalories = consumedCalories,
+                    dailyCalorieGoal = safeCalorieGoal,
+                    glassesToday = glassesToday,
+                    currentWeightKg = profile.weightKg,
+                    workoutStreak = profile.workoutStreak
                 )
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, nutritionGoalBorderColor),
-                    modifier = Modifier.animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            CalorieRingIndicator(
-                                consumed = consumedCalories,
-                                goal = safeCalorieGoal,
-                                modifier = Modifier.size(124.dp)
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MetricLine(strings.dailyCalorieGoalLabel, "$safeCalorieGoal kcal")
-                                MetricLine(strings.consumedLabel, "$consumedCalories kcal", MaterialTheme.colorScheme.primary)
-                                MetricLine(strings.remainingLabel, "$remainingCalories kcal")
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocalFireDepartment,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "${profile.workoutStreak} ${strings.dayWorkoutStreak}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            MacroChip(strings.proteinLabel, "${proteinTotal}g", Modifier.weight(1f))
-                            MacroChip(strings.carbsLabel, "${carbsTotal}g", Modifier.weight(1f))
-                            MacroChip(strings.fatsLabel, "${fatsTotal}g", Modifier.weight(1f))
-                            MacroChip(strings.fiberLabel, "${fiberTotal}g", Modifier.weight(1f))
-                        }
-
-                        // Interactive Nutrition Goal Check Button + Animated Status Badge
-                        OutlinedButton(
-                            onClick = {
-                                showNutritionGoalsBreakdown = !showNutritionGoalsBreakdown
-                                if (showNutritionGoalsBreakdown && calorieGoalReached) {
-                                    EthioHaptics.success(view)
-                                } else {
-                                    EthioHaptics.tap(view)
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("check_nutrition_goals_button")
-                        ) {
-                            AnimatedVisibility(
-                                visible = calorieGoalReached,
-                                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
-                                exit = scaleOut() + fadeOut()
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Nutrition goal reached",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                }
-                            }
-                            Text(
-                                text = if (calorieGoalReached) {
-                                    "Daily Nutrition Goal Reached"
-                                } else {
-                                    "Check Daily Nutrition Goals"
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = if (showNutritionGoalsBreakdown) {
-                                    Icons.Rounded.KeyboardArrowUp
-                                } else {
-                                    Icons.Rounded.KeyboardArrowDown
-                                },
-                                contentDescription = if (showNutritionGoalsBreakdown) "Collapse goals" else "Expand goals"
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = showNutritionGoalsBreakdown,
-                            enter = expandVertically(
-                                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                            ) + fadeIn(tween(220)),
-                            exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                NutritionGoalProgressRow(
-                                    label = strings.dailyCalorieGoalLabel,
-                                    current = consumedCalories,
-                                    target = safeCalorieGoal,
-                                    unit = "kcal"
-                                )
-                                NutritionGoalProgressRow(
-                                    label = strings.proteinLabel,
-                                    current = proteinTotal,
-                                    target = proteinGoalG,
-                                    unit = "g"
-                                )
-                                NutritionGoalProgressRow(
-                                    label = strings.carbsLabel,
-                                    current = carbsTotal,
-                                    target = carbsGoalG,
-                                    unit = "g"
-                                )
-                                NutritionGoalProgressRow(
-                                    label = strings.fatsLabel,
-                                    current = fatsTotal,
-                                    target = fatsGoalG,
-                                    unit = "g"
-                                )
-                                NutritionGoalProgressRow(
-                                    label = strings.fiberLabel,
-                                    current = fiberTotal,
-                                    target = fiberGoalG,
-                                    unit = "g"
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
-            // Daily Hydration Tracker (Available on all tiers)
+            // Weekly Progress Tracker (7-day real calorie bars + gold goal line)
             item {
-                val hydrationFraction by animateFloatAsState(
-                    targetValue = (glassesToday / 8f).coerceIn(0f, 1f),
-                    animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                    label = "hydration_progress"
+                WeeklyProgressTrackerCard(
+                    strings = strings,
+                    dailyCalorieGoal = safeCalorieGoal,
+                    recentMeals = recentMeals,
+                    recentWorkouts = recentWorkouts
                 )
-                val hydrationGoalHit = glassesToday >= 8
-                val hydrationColor by animateColorAsState(
-                    targetValue = if (hydrationGoalHit) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    animationSpec = tween(280),
-                    label = "hydration_color"
-                )
-                val waterIconScale by animateFloatAsState(
-                    targetValue = if (hydrationGoalHit) 1.15f else 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                    label = "hydration_icon_scale"
-                )
-
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WaterDrop,
-                                    contentDescription = strings.hydrationTitle,
-                                    tint = hydrationColor,
-                                    modifier = Modifier.graphicsLayer {
-                                        scaleX = waterIconScale
-                                        scaleY = waterIconScale
-                                    }
-                                )
-                                Column {
-                                    Text(strings.hydrationTitle, style = MaterialTheme.typography.titleMedium)
-                                    AnimatedContent(
-                                        targetState = "$glassesToday / 8 ${strings.glassesUnit}",
-                                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                                        label = "hydration_text"
-                                    ) { glassText ->
-                                        Text(
-                                            text = glassText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (hydrationGoalHit) hydrationColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = if (hydrationGoalHit) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    if (glassesToday + 1 >= 8) {
-                                        EthioHaptics.success(view)
-                                    } else {
-                                        EthioHaptics.tap(view)
-                                    }
-                                    onAddWaterGlass()
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("add_water_glass_button")
-                            ) {
-                                Text(strings.addGlassBtn)
-                            }
-                        }
-                        LinearProgressIndicator(
-                            progress = { hydrationFraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp),
-                            color = hydrationColor,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            strokeCap = StrokeCap.Round
-                        )
-                    }
-                }
             }
 
-            // 3 Quick Actions (Scanner / Gym & Video Workouts / Trainer AI)
+            // Log Today's Progress (Firestore weight update + instant actions)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(strings.quickActionsTitle, style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickActionCard(
-                            icon = Icons.Rounded.CameraAlt,
-                            title = strings.scannerCardTitle,
-                            subtitle = when {
-                                subscriptionInfo.canUseUnlimitedScans -> strings.unlimitedScans
-                                subscriptionInfo.canUseFoodScanner -> "${subscriptionInfo.scansRemainingToday}/${subscriptionInfo.dailyScanLimit}"
-                                else -> "Economy / Premium"
-                            },
-                            unlocked = subscriptionInfo.canUseFoodScanner,
-                            onClick = onOpenScanner,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_action_scanner")
-                        )
-                        QuickActionCard(
-                            icon = Icons.Rounded.FitnessCenter,
-                            title = strings.workoutsCardTitle,
-                            subtitle = if (subscriptionInfo.canUseGymWorkouts) "Active" else "Premium Only",
-                            unlocked = subscriptionInfo.canUseGymWorkouts,
-                            onClick = onOpenWorkouts,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_action_workouts")
-                        )
-                        QuickActionCard(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = strings.trainerCardTitle,
-                            subtitle = when {
-                                subscriptionInfo.canUseUnlimitedChatbot -> "Unlimited AI"
-                                subscriptionInfo.canUseTrainerChatbot -> "${subscriptionInfo.chatRemainingToday}/${subscriptionInfo.dailyChatLimit} msgs"
-                                else -> "Economy / Premium"
-                            },
-                            unlocked = subscriptionInfo.canUseTrainerChatbot,
-                            onClick = onOpenTrainer,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_action_trainer")
-                        )
-                    }
-                }
+                LogTodaysProgressCard(
+                    strings = strings,
+                    currentWeightKg = profile.weightKg,
+                    onSaveWeight = onUpdateWeight,
+                    onAddWaterGlass = onAddWaterGlass,
+                    onOpenWorkouts = onOpenWorkouts
+                )
+            }
+
+            // Compact Paid Sponsored Ads Strip (verified sponsors only)
+            item {
+                HomeSponsoredStrip(
+                    strings = strings,
+                    sponsors = approvedSponsors,
+                    onOpenAdvertiseModal = onOpenAdvertiseModal
+                )
             }
 
             // Guided Workout Videos Library (organized & playable inside the main app)
             item {
                 HomeWorkoutVideoLibrarySection(
-                    onOpenAllWorkouts = onOpenWorkouts
+                    onOpenAllWorkouts = onOpenWorkouts,
+                    strings = strings
                 )
             }
 
@@ -754,59 +376,6 @@ fun DashboardScreen(
                     onOpenMedicalModal = onOpenMedicalModal,
                     onOpenUpgradePremium = { onOpenUpgradeModal(PlanTier.PREMIUM) }
                 )
-            }
-
-            // Time Maker (Alarms for Water, Exercise, Meals & Medicine)
-            item {
-                TimeMakerAlarmsSection(
-                    strings = strings,
-                    alarms = alarms,
-                    onToggleAlarm = onToggleAlarm,
-                    onAddAlarm = onAddAlarm,
-                    onDeleteAlarm = onDeleteAlarm
-                )
-            }
-
-            // Ethiopian Meal Quick Guide
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(strings.ethioGuideTitle, style = MaterialTheme.typography.titleLarge)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(ethiopianCalorieGuide) { item ->
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                                modifier = Modifier.width(172.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = item.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = item.portion,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${item.kcal} kcal • ${item.proteinG}g P",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // Exclusive Premium Section: 7-Day Analytics, AI Meal Ideas, Share Daily Summary
@@ -857,18 +426,22 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Button(
-                                onClick = { onOpenUpgradeModal(PlanTier.PREMIUM) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = Color(0xFF1F1300)
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
+                            if (!subscriptionInfo.isPaidActive ||
+                                subscriptionInfo.daysRemaining <= EthioFitnessRules.RENEWAL_WARNING_DAYS
                             ) {
-                                Text(strings.choosePremium, fontWeight = FontWeight.Bold)
+                                Button(
+                                    onClick = { onOpenUpgradeModal(PlanTier.PREMIUM) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondary,
+                                        contentColor = Color(0xFF1F1300)
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Text(strings.choosePremium, fontWeight = FontWeight.Bold)
+                                }
                             }
                         } else {
                             val daysTracked = recentMeals.map { it.dateKey }.distinct().size.coerceAtLeast(1)
@@ -1051,6 +624,17 @@ fun DashboardScreen(
                         }
                     }
                 }
+            }
+
+            // Minimized Time Maker Alarms (collapsed by default)
+            item {
+                TimeMakerAlarmsSection(
+                    strings = strings,
+                    alarms = alarms,
+                    onToggleAlarm = onToggleAlarm,
+                    onAddAlarm = onAddAlarm,
+                    onDeleteAlarm = onDeleteAlarm
+                )
             }
 
             item { Spacer(Modifier.height(76.dp)) }

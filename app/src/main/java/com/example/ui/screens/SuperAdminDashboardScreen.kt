@@ -22,11 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -45,25 +49,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import com.example.core.EthioFitnessRules
 import com.example.core.LocalizedStrings
 import com.example.data.AdminUserActivitySummary
 import com.example.model.BillingCycle
 import com.example.model.PlanTier
+import com.example.model.Sponsorship
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.VerificationRequest
+import com.example.ui.components.AdminAddSponsorDialog
 import com.example.ui.components.AdminApproveTarget
 import com.example.ui.components.AdminErrorBannerCard
+import com.example.ui.components.AdminIncomeAnalyticsSection
 import com.example.ui.components.AdminKpiGrid
 import com.example.ui.components.AdminLastOtpBanner
 import com.example.ui.components.AdminPasscodeUnlockCard
 import com.example.ui.components.AdminRestrictedAccessCard
+import com.example.ui.components.AdminSponsorshipCard
 import com.example.ui.components.AdminUserDirectoryCard
 import com.example.ui.components.ApproveTransactionDialog
 import com.example.ui.components.ReceiptFullScreenDialog
@@ -110,9 +121,23 @@ fun SuperAdminDashboardScreen(
     onGenerateOtp: (userId: String, name: String, tier: PlanTier, cycle: BillingCycle) -> Unit,
     onLoadUserActivity: (userId: String) -> Unit,
     onSwitchAccount: () -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    sponsorshipsState: UiState<List<Sponsorship>> = UiState.Success(emptyList()),
+    onAddSponsor: (
+        businessName: String,
+        headline: String,
+        description: String,
+        address: String,
+        contactPhone: String,
+        websiteUrl: String,
+        amountEtb: Int,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onApproveSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
+    onRejectSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
+    onDeleteSponsor: (id: String, businessName: String) -> Unit = { _, _ -> }
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Pending, 1=Reviewed, 2=Users
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=Pending, 1=Reviewed, 2=Users, 3=Sponsors
     var searchQuery by remember { mutableStateOf("") }
     var txTierFilter by remember { mutableStateOf(AdminTxTierFilter.ALL) }
     var userStatusFilter by remember { mutableStateOf(AdminUserStatusFilter.ALL) }
@@ -120,9 +145,11 @@ fun SuperAdminDashboardScreen(
     var approveTarget by remember { mutableStateOf<AdminApproveTarget?>(null) }
     var rejectTarget by remember { mutableStateOf<VerificationRequest?>(null) }
     var inspectedReceipt by remember { mutableStateOf<Pair<Bitmap, VerificationRequest>?>(null) }
+    var showAddSponsorDialog by remember { mutableStateOf(false) }
 
     val allRequests = (requestsState as? UiState.Success)?.data.orEmpty()
     val allUsers = (usersState as? UiState.Success)?.data.orEmpty()
+    val allSponsors = (sponsorshipsState as? UiState.Success)?.data.orEmpty()
 
     val pendingRequests = remember(allRequests) {
         allRequests.filter { it.status == "pending_verification" }
@@ -149,7 +176,7 @@ fun SuperAdminDashboardScreen(
         }
     }
 
-    val isRefreshing = usersState is UiState.Loading || requestsState is UiState.Loading
+    val isRefreshing = usersState is UiState.Loading || requestsState is UiState.Loading || sponsorshipsState is UiState.Loading
     val normalizedQuery = searchQuery.trim().lowercase()
     val normalizedHandle = normalizedQuery.removePrefix("@")
 
@@ -261,6 +288,15 @@ fun SuperAdminDashboardScreen(
                     )
                 }
 
+                // Real Monthly & Annual Income Tracking Charts
+                item(key = "income_analytics") {
+                    AdminIncomeAnalyticsSection(
+                        strings = strings,
+                        requests = allRequests,
+                        sponsorships = allSponsors
+                    )
+                }
+
                 // Last generated OTP Banner
                 item(key = "otp_banner") {
                     AnimatedVisibility(
@@ -312,7 +348,7 @@ fun SuperAdminDashboardScreen(
                                 onClick = { selectedTab = 0 },
                                 text = {
                                     Text(
-                                        text = "Pending (${pendingRequests.size})",
+                                        text = "${strings.adminTabPending} (${pendingRequests.size})",
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
@@ -325,7 +361,7 @@ fun SuperAdminDashboardScreen(
                                 onClick = { selectedTab = 1 },
                                 text = {
                                     Text(
-                                        text = "Reviewed (${reviewedRequests.size})",
+                                        text = "${strings.adminTabReviewed} (${reviewedRequests.size})",
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
@@ -338,7 +374,7 @@ fun SuperAdminDashboardScreen(
                                 onClick = { selectedTab = 2 },
                                 text = {
                                     Text(
-                                        text = "Users (${allUsers.size})",
+                                        text = "${strings.adminTabUsers} (${allUsers.size})",
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Medium
@@ -346,11 +382,24 @@ fun SuperAdminDashboardScreen(
                                 },
                                 modifier = Modifier.testTag("super_admin_tab_users")
                             )
+                            Tab(
+                                selected = selectedTab == 3,
+                                onClick = { selectedTab = 3 },
+                                text = {
+                                    Text(
+                                        text = "${strings.adminTabSponsors} (${allSponsors.size})",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                modifier = Modifier.testTag("super_admin_tab_sponsors")
+                            )
                         }
                     }
                 }
 
-                // Contextual filter chips
+                // Contextual filter chips / sponsor add CTA
                 item(key = "filter_chips") {
                     if (selectedTab == 0 || selectedTab == 1) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,7 +414,7 @@ fun SuperAdminDashboardScreen(
                                 )
                             }
                         }
-                    } else {
+                    } else if (selectedTab == 2) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AdminUserStatusFilter.entries.forEach { filter ->
                                 FilterChip(
@@ -377,6 +426,24 @@ fun SuperAdminDashboardScreen(
                                         .testTag("super_admin_user_filter_${filter.name.lowercase()}")
                                 )
                             }
+                        }
+                    } else {
+                        Button(
+                            onClick = { showAddSponsorDialog = true },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = Color(0xFF1F1300)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("admin_add_sponsor_button")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.adminAddSponsorBtn, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -457,7 +524,7 @@ fun SuperAdminDashboardScreen(
                         }
                     }
 
-                    else -> when (usersState) {
+                    2 -> when (usersState) {
                         is UiState.Loading -> item(key = "users_loading") { AdminLoadingBlock() }
                         is UiState.Error -> item(key = "users_error") {
                             AdminErrorBannerCard(
@@ -486,6 +553,47 @@ fun SuperAdminDashboardScreen(
                                         activitySummary = userActivitySummaries[uidKey],
                                         onVerifyClick = { target -> approveTarget = target },
                                         onLoadLogs = onLoadUserActivity
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    else -> when (sponsorshipsState) {
+                        is UiState.Loading -> item(key = "sponsors_loading") { AdminLoadingBlock() }
+                        is UiState.Error -> item(key = "sponsors_error") {
+                            AdminErrorBannerCard(
+                                errorMessage = sponsorshipsState.message,
+                                currentUserEmail = currentUserEmail,
+                                currentUserUid = currentUserUid,
+                                onRetry = onRefresh,
+                                onSwitchAccount = onSwitchAccount
+                            )
+                        }
+                        is UiState.Success -> {
+                            val filteredSponsors = allSponsors.filter { sp ->
+                                normalizedQuery.isEmpty() ||
+                                    sp.businessName.lowercase().contains(normalizedQuery) ||
+                                    sp.headline.lowercase().contains(normalizedQuery) ||
+                                    sp.address.lowercase().contains(normalizedQuery)
+                            }
+                            if (filteredSponsors.isEmpty()) {
+                                item(key = "sponsors_empty") {
+                                    AdminEmptyStateBlock(
+                                        icon = Icons.Rounded.Campaign,
+                                        title = strings.adminTabSponsors,
+                                        subtitle = strings.sponsorEmptyText
+                                    )
+                                }
+                            } else {
+                                items(filteredSponsors, key = { "sponsor_${it.id}" }) { sp ->
+                                    AdminSponsorshipCard(
+                                        strings = strings,
+                                        sponsor = sp,
+                                        isBusy = isBusy,
+                                        onApprove = { onApproveSponsor(sp.id, sp.businessName) },
+                                        onReject = { onRejectSponsor(sp.id, sp.businessName) },
+                                        onDelete = { onDeleteSponsor(sp.id, sp.businessName) }
                                     )
                                 }
                             }
@@ -529,6 +637,19 @@ fun SuperAdminDashboardScreen(
             bitmap = bitmap,
             request = req,
             onDismiss = { inspectedReceipt = null }
+        )
+    }
+
+    if (showAddSponsorDialog) {
+        AdminAddSponsorDialog(
+            strings = strings,
+            isBusy = isBusy,
+            onAdd = { name, headline, desc, addr, phone, web, amount ->
+                onAddSponsor(name, headline, desc, addr, phone, web, amount) {
+                    showAddSponsorDialog = false
+                }
+            },
+            onDismiss = { showAddSponsorDialog = false }
         )
     }
 }

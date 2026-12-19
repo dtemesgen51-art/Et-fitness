@@ -642,7 +642,9 @@ private fun EthioFitnessMainShell(
                                 subscriptionInfo = subscriptionInfo,
                                 scannerState = scannerState,
                                 isLoggingMeal = isLoggingMeal,
-                                onAnalyzeBitmap = { bitmap -> viewModel.analyzeMealPhoto(bitmap) },
+                                onAnalyzeBitmap = { bitmap, dishHint ->
+                                    viewModel.analyzeMealPhoto(bitmap, dishHint)
+                                },
                                 onResetScanner = { viewModel.resetScanner() },
                                 onLogMeal = { result, mealType ->
                                     viewModel.logAnalyzedMeal(result, mealType) {

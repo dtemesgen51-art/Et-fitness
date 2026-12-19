@@ -500,7 +500,7 @@ class EthioFitnessViewModel(
         }
     }
 
-    fun analyzeMealPhoto(bitmap: Bitmap) {
+    fun analyzeMealPhoto(bitmap: Bitmap, dishHint: String = "") {
         checkAndAutoExpireOnFeatureAccess()
         val profile = (userProfileState.value as? UiState.Success)?.data
         val sub = effectiveSubscription.value
@@ -521,7 +521,7 @@ class EthioFitnessViewModel(
         viewModelScope.launch {
             _scannerState.value = FoodScannerUiState.Analyzing(bitmap)
             try {
-                val result = aiService.analyzeMealImage(bitmap, profile, _currentLanguage.value)
+                val result = aiService.analyzeMealImage(bitmap, profile, _currentLanguage.value, dishHint)
                 repository.incrementDailyScanCount(dateKey, profile.dailyScanCount, profile.dailyScanDateKey)
                 _scannerState.value = FoodScannerUiState.ResultReady(bitmap, result)
             } catch (e: TimeoutCancellationException) {

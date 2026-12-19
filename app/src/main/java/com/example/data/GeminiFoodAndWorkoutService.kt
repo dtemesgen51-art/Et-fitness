@@ -196,21 +196,27 @@ class GeminiFoodAndWorkoutService {
     suspend fun analyzeMealImage(
         bitmap: Bitmap,
         profile: UserProfile,
-        language: AppLanguage
+        language: AppLanguage,
+        dishHint: String = ""
     ): FoodAnalysisResult {
         val scaledBitmap = scaleBitmapForVision(bitmap)
+        val hintLine = if (dishHint.isNotBlank()) {
+            "\n- User Dish Hint: $dishHint (verify visually against the photograph before estimating portions)"
+        } else {
+            ""
+        }
         val promptText = """
-            Analyze this meal photograph as an expert sports nutritionist specializing in Ethiopian cuisine (Injera, Shiro Wat, Misir Wat, Tibs, Doro Wat, Kitfo, Beyaynetu, Firfir, Genfo, Chechebsa) and global dishes.
+            Analyze this meal photograph as an expert sports nutritionist specializing in Ethiopian cuisine (Injera, Shiro Wat, Misir Wat, Tibs, Doro Wat, Kitfo, Beyaynetu, Firfir, Genfo, Chechebsa, Ayib, Gomen, Kinche) and global dishes.
             User Context:
             - Primary Fitness Goal: ${profile.fitnessGoal}
             - Daily Calorie Target: ${profile.dailyCalorieGoal} kcal
             - Weight: ${profile.weightKg} kg, Height: ${profile.heightCm} cm
-            - Medical Context: ${medicalContextString(profile)}
+            - Medical Context: ${medicalContextString(profile)}$hintLine
 
             ${languageInstruction(language)}
             Provide complete breakdown EACH BY GRAM/MG:
-            1. portionSize (with approximate grams)
-            2. calories, proteinGrams, carbsGrams, fatsGrams, fiberGrams, sugarGrams, sodiumMg
+            1. portionSize (with approximate grams, separating injera and wat/meat when visible)
+            2. calories, proteinGrams, carbsGrams, fatsGrams, fiberGrams, sugarGrams, sodiumMg (account for berbere, niter kibbeh, and cooking oil)
             3. mineralsDetail (exact estimates in mg per serving: e.g. Iron: X mg, Calcium: X mg, Potassium: X mg, Magnesium: X mg, Zinc: X mg)
             4. vitaminsDetail (exact estimates per serving: Vitamin A, Vitamin B6, Vitamin B12, Vitamin C, Folate)
             5. micronutrients concise summary, healthScore (1-10), and medical-safe dietaryAdvice (especially flagging sodium/sugar/fat if user has medical conditions or medications).
@@ -490,18 +496,14 @@ class GeminiFoodAndWorkoutService {
     }
 
     private fun extractJsonObject(raw: String): JSONObject {
-        val cleaned = raw
-            .replace("```json", "", ignoreCase = true)
-            .replace("```", "")
-            .trim()
-        val start = cleaned.indexOf('{')
-        val end = cleaned.lastIndexOf('}')
-        val candidate = if (start >= 0 && end > start) {
-            cleaned.substring(start, end + 1)
-        } else {
-            cleaned
+        return try {
+            JSONObject(raw.trim())
+        } catch (_: Exception) {
+            val start = raw.indexOf('{')
+            val end = raw.lastIndexOf('}')
+            val candidate = if (start >= 0 && end > start) raw.substring(start, end + 1) else raw.trim()
+            JSONObject(candidate)
         }
-        return JSONObject(candidate)
     }
 
     private fun scaleBitmapForVision(bitmap: Bitmap): Bitmap {

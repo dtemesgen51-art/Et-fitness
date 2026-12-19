@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -27,6 +28,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +45,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
@@ -59,6 +65,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -66,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,6 +101,10 @@ import com.example.model.FoodAnalysisResult
 import com.example.model.PlanTier
 import com.example.model.SubscriptionStatus
 import com.example.ui.FoodScannerUiState
+import com.example.ui.components.CameraFramingOverlay
+import com.example.ui.components.ETHIOPIAN_DISH_HINTS
+import com.example.ui.components.MacroSplitProgressBar
+import com.example.ui.components.ScanningMealPreviewBox
 import kotlin.math.roundToInt
 
 @Composable
@@ -101,13 +113,14 @@ fun FoodScannerScreen(
     subscriptionInfo: EffectiveSubscriptionInfo,
     scannerState: FoodScannerUiState,
     isLoggingMeal: Boolean,
-    onAnalyzeBitmap: (Bitmap) -> Unit,
+    onAnalyzeBitmap: (Bitmap, String) -> Unit,
     onResetScanner: () -> Unit,
     onLogMeal: (FoodAnalysisResult, String) -> Unit,
     onOpenUpgradeModal: (PlanTier) -> Unit,
     onScannerError: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    var selectedDishHint by remember { mutableStateOf(ETHIOPIAN_DISH_HINTS.first()) }
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -154,7 +167,7 @@ fun FoodScannerScreen(
                     }
                 }
                 if (bitmap != null) {
-                    onAnalyzeBitmap(bitmap)
+                    onAnalyzeBitmap(bitmap, selectedDishHint.promptHint)
                 } else {
                     onScannerError("Could not decode the selected photo. Try another image.")
                 }
@@ -252,43 +265,69 @@ fun FoodScannerScreen(
                     ) { state ->
                         when (state) {
                             is FoodScannerUiState.Idle -> {
-                                LiveCameraCaptureCard(
-                                    strings = strings,
-                                    hasCameraPermission = hasCameraPermission,
-                                    onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                                    onCapturedBitmap = onAnalyzeBitmap,
-                                    onCaptureError = onScannerError,
-                                    onPickFromGallery = {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    // Optional Ethiopian Dish Hint chips
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = "Dish Hint (Optional)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold
                                         )
+                                        val chipView = LocalView.current
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ETHIOPIAN_DISH_HINTS.forEach { hint ->
+                                                FilterChip(
+                                                    selected = selectedDishHint.id == hint.id,
+                                                    onClick = {
+                                                        EthioHaptics.tap(chipView)
+                                                        selectedDishHint = hint
+                                                    },
+                                                    label = { Text(hint.label) },
+                                                    modifier = Modifier
+                                                        .height(48.dp)
+                                                        .testTag("dish_hint_${hint.id}")
+                                                )
+                                            }
+                                        }
                                     }
-                                )
+
+                                    LiveCameraCaptureCard(
+                                        strings = strings,
+                                        hasCameraPermission = hasCameraPermission,
+                                        framingHintLabel = if (selectedDishHint.id == "auto") {
+                                            "Center your Injera, Wat, or plate"
+                                        } else {
+                                            "Framing: ${selectedDishHint.label}"
+                                        },
+                                        onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                                        onCapturedBitmap = { bmp ->
+                                            onAnalyzeBitmap(bmp, selectedDishHint.promptHint)
+                                        },
+                                        onCaptureError = onScannerError,
+                                        onPickFromGallery = {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    )
+                                }
                             }
                             is FoodScannerUiState.Analyzing -> {
                                 Card(
                                     shape = RoundedCornerShape(22.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                                 ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        Image(
-                                            bitmap = state.previewBitmap.asImageBitmap(),
-                                            contentDescription = "Captured meal",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(220.dp)
-                                                .clip(RoundedCornerShape(16.dp))
-                                        )
-                                        CircularProgressIndicator()
-                                        Text(strings.analyzingMeal, style = MaterialTheme.typography.titleMedium)
-                                    }
+                                    ScanningMealPreviewBox(
+                                        bitmap = state.previewBitmap,
+                                        statusLabel = strings.analyzingMeal,
+                                        modifier = Modifier.padding(16.dp)
+                                    )
                                 }
                             }
                             is FoodScannerUiState.ResultReady -> {
@@ -345,6 +384,7 @@ fun FoodScannerScreen(
 private fun LiveCameraCaptureCard(
     strings: LocalizedStrings,
     hasCameraPermission: Boolean,
+    framingHintLabel: String,
     onRequestPermission: () -> Unit,
     onCapturedBitmap: (Bitmap) -> Unit,
     onCaptureError: (String) -> Unit,
@@ -353,8 +393,15 @@ private fun LiveCameraCaptureCard(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var useFrontCamera by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
 
-    val previewView = remember { PreviewView(context) }
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
     val imageCapture = remember {
         ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -378,13 +425,20 @@ private fun LiveCameraCaptureCard(
                         CameraSelector.DEFAULT_BACK_CAMERA
                     }
                     provider?.unbindAll()
-                    provider?.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+                    val cam = provider?.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+                    boundCamera = cam
+                    torchEnabled = false
+                    zoomRatio = 1f
+                    cam?.cameraControl?.setZoomRatio(1f)
                 } catch (e: Exception) {
                     Log.e("FoodScanner", "CameraX bind failed", e)
+                    boundCamera = null
                     onCaptureError("Camera unavailable on this device. Please use Gallery to scan a meal photo.")
                 }
             }, executor)
             onDispose {
+                boundCamera?.cameraControl?.enableTorch(false)
+                boundCamera = null
                 provider?.unbindAll()
             }
         }
@@ -401,10 +455,11 @@ private fun LiveCameraCaptureCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (hasCameraPermission) {
+                val cameraView = LocalView.current
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .height(330.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color.Black)
                 ) {
@@ -412,8 +467,70 @@ private fun LiveCameraCaptureCard(
                         factory = { previewView },
                         modifier = Modifier.fillMaxSize()
                     )
+                    CameraFramingOverlay(hintLabel = framingHintLabel)
+
+                    // Top overlay controls: Torch & Zoom
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x99101417)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    EthioHaptics.tap(cameraView)
+                                    val next = !torchEnabled
+                                    torchEnabled = next
+                                    boundCamera?.cameraControl?.enableTorch(next)
+                                },
+                                enabled = !useFrontCamera && boundCamera?.cameraInfo?.hasFlashUnit() == true,
+                                modifier = Modifier.testTag("toggle_torch_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                                    contentDescription = if (torchEnabled) "Turn flash off" else "Turn flash on",
+                                    tint = if (torchEnabled) MaterialTheme.colorScheme.secondary else Color.White
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                EthioHaptics.tap(cameraView)
+                                val nextZoom = when {
+                                    zoomRatio < 1.3f -> 1.5f
+                                    zoomRatio < 1.8f -> 2.0f
+                                    else -> 1.0f
+                                }
+                                zoomRatio = nextZoom
+                                boundCamera?.cameraControl?.setZoomRatio(nextZoom)
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = Color(0x99101417),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("zoom_cycle_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            ) {
+                                Text(
+                                    text = if (zoomRatio == 1.5f) "1.5x" else "${zoomRatio.toInt()}x",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
-                val cameraView = LocalView.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -627,6 +744,12 @@ private fun NutritionBreakdownResultCard(
                 ScannerMacroPill(strings.fatsLabel, "${result.fatsGrams.roundToInt()}g", Modifier.weight(1f))
                 ScannerMacroPill(strings.fiberLabel, "${result.fiberGrams.roundToInt()}g", Modifier.weight(1f))
             }
+
+            MacroSplitProgressBar(
+                proteinGrams = result.proteinGrams,
+                carbsGrams = result.carbsGrams,
+                fatsGrams = result.fatsGrams
+            )
 
             // 2.1 Full Nutrients & Minerals Breakdown by Gram/mg (Included in BOTH Economy & Premium)
             if (showFullNutrientsByGram) {

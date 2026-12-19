@@ -102,7 +102,6 @@ import com.example.model.SubscriptionStatus
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.ui.EthioFitnessViewModel
-import com.example.ui.components.AdminPortalModal
 import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.MedicalConditionModal
 import com.example.ui.components.TelebirrUpgradeModal
@@ -111,6 +110,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FoodScannerScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileAndSubscriptionScreen
+import com.example.ui.screens.SuperAdminDashboardScreen
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.EthioFitnessTheme
 import com.google.firebase.Firebase
@@ -121,6 +121,7 @@ const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_SCANNER = "scanner"
 const val ROUTE_WORKOUTS = "workouts"
 const val ROUTE_PROFILE = "profile"
+const val ROUTE_SUPER_ADMIN = "super_admin"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -397,15 +398,17 @@ private fun EthioFitnessMainShell(
     val isTrainerResponding by viewModel.isTrainerResponding.collectAsStateWithLifecycle()
     val trainerError by viewModel.trainerError.collectAsStateWithLifecycle()
 
+    val isSuperAdminAuthorized by viewModel.isSuperAdminAuthorized.collectAsStateWithLifecycle()
+    val isCheckingAdminAccess by viewModel.isCheckingAdminAccess.collectAsStateWithLifecycle()
     val adminUnlocked by viewModel.adminUnlocked.collectAsStateWithLifecycle()
     val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
     val adminRequestsState by viewModel.adminRequestsState.collectAsStateWithLifecycle()
     val isAdminBusy by viewModel.isAdminBusy.collectAsStateWithLifecycle()
+    val adminLastSyncedMillis by viewModel.adminLastSyncedMillis.collectAsStateWithLifecycle()
     val lastGeneratedOtpResult by viewModel.lastGeneratedOtpResult.collectAsStateWithLifecycle()
     val adminUserActivitySummaries by viewModel.adminUserActivitySummaries.collectAsStateWithLifecycle()
 
     var showMedicalModal by remember { mutableStateOf(false) }
-    var showAdminModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
         viewModel.checkAndAutoExpireOnFeatureAccess()
@@ -438,10 +441,11 @@ private fun EthioFitnessMainShell(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                AppTopBrandBar(
-                    currentLanguage = currentLanguage,
-                    onLanguageSelected = { viewModel.setLanguage(it) },
-                    modifier = Modifier.statusBarsPadding(),
+                if (currentRoute != ROUTE_SUPER_ADMIN) {
+                    AppTopBrandBar(
+                        currentLanguage = currentLanguage,
+                        onLanguageSelected = { viewModel.setLanguage(it) },
+                        modifier = Modifier.statusBarsPadding(),
                     trailingContent = {
                         IconButton(
                             onClick = {
@@ -496,14 +500,16 @@ private fun EthioFitnessMainShell(
                             )
                         }
                     }
-                )
+                    )
+                }
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        EthioHaptics.tap(view)
-                        viewModel.openTrainerChat()
-                    },
+                if (currentRoute != ROUTE_SUPER_ADMIN) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            EthioHaptics.tap(view)
+                            viewModel.openTrainerChat()
+                        },
                     containerColor = if (subscriptionInfo.canUseTrainerChatbot) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -526,7 +532,8 @@ private fun EthioFitnessMainShell(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(strings.trainerFab, fontWeight = FontWeight.Bold)
+                        Text(strings.trainerFab, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             bottomBar = {
@@ -541,20 +548,21 @@ private fun EthioFitnessMainShell(
                                 modifier = Modifier.testTag(item.testTag)
                             )
                         }
-                        // Subtle Admin button on the bottom menu bar (passcode-protected)
-                        NavigationBarItem(
-                            selected = showAdminModal,
-                            onClick = { showAdminModal = true },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.AdminPanelSettings,
-                                    contentDescription = strings.adminTitle,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            label = { Text("Admin", maxLines = 1) },
-                            modifier = Modifier.testTag("nav_admin_button")
-                        )
+                        if (isSuperAdminAuthorized) {
+                            NavigationBarItem(
+                                selected = currentRoute == ROUTE_SUPER_ADMIN,
+                                onClick = { navigateTo(ROUTE_SUPER_ADMIN) },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AdminPanelSettings,
+                                        contentDescription = strings.adminTitle,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                label = { Text("Admin", maxLines = 1) },
+                                modifier = Modifier.testTag("nav_admin_button")
+                            )
+                        }
                     }
                 }
             }
@@ -575,19 +583,21 @@ private fun EthioFitnessMainShell(
                                 modifier = Modifier.testTag(item.testTag)
                             )
                         }
-                        NavigationRailItem(
-                            selected = showAdminModal,
-                            onClick = { showAdminModal = true },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.AdminPanelSettings,
-                                    contentDescription = strings.adminTitle,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            label = { Text("Admin") },
-                            modifier = Modifier.testTag("nav_admin_button")
-                        )
+                        if (isSuperAdminAuthorized) {
+                            NavigationRailItem(
+                                selected = currentRoute == ROUTE_SUPER_ADMIN,
+                                onClick = { navigateTo(ROUTE_SUPER_ADMIN) },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AdminPanelSettings,
+                                        contentDescription = strings.adminTitle,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                label = { Text("Admin") },
+                                modifier = Modifier.testTag("nav_admin_button")
+                            )
+                        }
                     }
                 }
 
@@ -711,6 +721,43 @@ private fun EthioFitnessMainShell(
                                 onThemeModeSelected = onThemeModeSelected
                             )
                         }
+                        composable(ROUTE_SUPER_ADMIN) {
+                            BackHandler { navigateTo(ROUTE_DASHBOARD) }
+                            SuperAdminDashboardScreen(
+                                strings = strings,
+                                isSuperAdminAuthorized = isSuperAdminAuthorized,
+                                isCheckingAdminAccess = isCheckingAdminAccess,
+                                adminUnlocked = adminUnlocked,
+                                usersState = adminUsersState,
+                                requestsState = adminRequestsState,
+                                isBusy = isAdminBusy,
+                                lastSyncedMillis = adminLastSyncedMillis,
+                                lastGeneratedOtp = lastGeneratedOtpResult,
+                                currentUserEmail = viewModel.userEmail,
+                                currentUserUid = viewModel.currentUserId,
+                                userActivitySummaries = adminUserActivitySummaries,
+                                onRecheckAuthorization = { viewModel.recheckAdminAuthorization() },
+                                onUnlock = { passcode -> viewModel.unlockAdmin(passcode) },
+                                onLock = { viewModel.lockAdmin() },
+                                onRefresh = { viewModel.refreshAdminData() },
+                                onDismissOtpBanner = { viewModel.dismissLastOtpBanner() },
+                                onApproveNow = { uid, name, tier, cycle ->
+                                    viewModel.adminActivateSubscription(uid, name, tier, cycle)
+                                },
+                                onRejectTransaction = { uid, name ->
+                                    viewModel.adminRejectVerification(uid, name)
+                                },
+                                onGenerateOtp = { uid, name, tier, cycle ->
+                                    viewModel.adminGenerateOtp(uid, name, tier, cycle)
+                                },
+                                onLoadUserActivity = { uid -> viewModel.adminLoadUserActivity(uid) },
+                                onSwitchAccount = {
+                                    navigateTo(ROUTE_DASHBOARD)
+                                    onSignOut()
+                                },
+                                onNavigateBack = { navigateTo(ROUTE_DASHBOARD) }
+                            )
+                        }
                     }
                 }
             }
@@ -769,35 +816,6 @@ private fun EthioFitnessMainShell(
                 }
             },
             onDismiss = { showMedicalModal = false }
-        )
-    }
-
-    if (showAdminModal) {
-        AdminPortalModal(
-            strings = strings,
-            adminUnlocked = adminUnlocked,
-            usersState = adminUsersState,
-            requestsState = adminRequestsState,
-            isBusy = isAdminBusy,
-            lastGeneratedOtp = lastGeneratedOtpResult,
-            currentUserEmail = viewModel.userEmail,
-            currentUserUid = viewModel.currentUserId,
-            userActivitySummaries = adminUserActivitySummaries,
-            onLoadUserActivity = { uid -> viewModel.adminLoadUserActivity(uid) },
-            onSwitchAccount = {
-                showAdminModal = false
-                onSignOut()
-            },
-            onUnlock = { passcode -> viewModel.unlockAdmin(passcode) },
-            onLock = { viewModel.lockAdmin() },
-            onRefresh = { viewModel.refreshAdminData() },
-            onActivateNow = { uid, name, tier, cycle ->
-                viewModel.adminActivateSubscription(uid, name, tier, cycle)
-            },
-            onGenerateOtp = { uid, name, tier, cycle ->
-                viewModel.adminGenerateOtp(uid, name, tier, cycle)
-            },
-            onDismiss = { showAdminModal = false }
         )
     }
 }

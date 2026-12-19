@@ -726,6 +726,58 @@ class EthioFitnessRepository(
 
     // --- Admin Operations (Protected server-side by isAdmin() in firestore.rules) ---
 
+    suspend fun checkIsCurrentUserAdmin(): Boolean {
+        val user = auth.currentUser ?: return false
+        val emailMatch = user.email?.equals(EthioFitnessRules.SUPER_ADMIN_EMAIL, ignoreCase = true) == true
+        if (emailMatch && user.isEmailVerified) return true
+        return try {
+            val snap = db.collection("admins").document(user.uid).get().await()
+            snap.exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun adminRejectVerificationRequest(targetUserId: String): Result<Unit> {
+        var docPath = "verification_requests/$targetUserId"
+        return try {
+            requireUserId()
+            val verifRef = db.collection("verification_requests").document(targetUserId)
+            val verifSnap = verifRef.get().await()
+            if (verifSnap.exists()) {
+                verifRef.update(
+                    mapOf(
+                        "status" to "rejected",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            // Reset user subscriptionStatus back to free only if currently pending verification
+            // so rejecting a renewal request never revokes an already active paid plan.
+            val userRef = db.collection("users").document(targetUserId)
+            docPath = userRef.path
+            val userSnap = userRef.get().await()
+            val currentStatus = userSnap.getString("subscriptionStatus")
+            if (userSnap.exists() && currentStatus == "pending_verification") {
+                userRef.update(
+                    mapOf(
+                        "subscriptionStatus" to "free",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun adminFetchAllUsers(): Result<List<UserProfile>> {
         val docPath = "users"
         return try {

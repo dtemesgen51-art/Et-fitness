@@ -142,6 +142,14 @@ class EthioFitnessViewModel(
     val smartMealIdeasState: StateFlow<UiState<String>?> = _smartMealIdeasState.asStateFlow()
 
     // Admin Control Center state
+    private val _isSuperAdminAuthorized = MutableStateFlow(
+        userEmail.equals(EthioFitnessRules.SUPER_ADMIN_EMAIL, ignoreCase = true)
+    )
+    val isSuperAdminAuthorized: StateFlow<Boolean> = _isSuperAdminAuthorized.asStateFlow()
+
+    private val _isCheckingAdminAccess = MutableStateFlow(false)
+    val isCheckingAdminAccess: StateFlow<Boolean> = _isCheckingAdminAccess.asStateFlow()
+
     private val _adminUnlocked = MutableStateFlow(false)
     val adminUnlocked: StateFlow<Boolean> = _adminUnlocked.asStateFlow()
 
@@ -153,6 +161,9 @@ class EthioFitnessViewModel(
 
     private val _isAdminBusy = MutableStateFlow(false)
     val isAdminBusy: StateFlow<Boolean> = _isAdminBusy.asStateFlow()
+
+    private val _adminLastSyncedMillis = MutableStateFlow<Long?>(null)
+    val adminLastSyncedMillis: StateFlow<Long?> = _adminLastSyncedMillis.asStateFlow()
 
     private val _lastGeneratedOtpResult = MutableStateFlow<Pair<String, String>?>(null)
     val lastGeneratedOtpResult: StateFlow<Pair<String, String>?> = _lastGeneratedOtpResult.asStateFlow()
@@ -242,6 +253,12 @@ class EthioFitnessViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            _isCheckingAdminAccess.value = true
+            _isSuperAdminAuthorized.value = repository.checkIsCurrentUserAdmin()
+            _isCheckingAdminAccess.value = false
+        }
+
         viewModelScope.launch {
             userProfileState.collect { state ->
                 val profile = (state as? UiState.Success)?.data ?: return@collect
@@ -817,7 +834,20 @@ class EthioFitnessViewModel(
 
     // --- Admin Control Center Actions ---
 
+    fun recheckAdminAuthorization() {
+        viewModelScope.launch {
+            _isCheckingAdminAccess.value = true
+            val ok = repository.checkIsCurrentUserAdmin()
+            _isSuperAdminAuthorized.value = ok
+            _isCheckingAdminAccess.value = false
+            if (ok && _adminUnlocked.value) {
+                refreshAdminData()
+            }
+        }
+    }
+
     fun unlockAdmin(passcode: String): Boolean {
+        if (!_isSuperAdminAuthorized.value) return false
         val ok = SecurityEncryptionHelper.verifyAdminPasscode(passcode)
         if (ok) {
             _adminUnlocked.value = true
@@ -831,8 +861,17 @@ class EthioFitnessViewModel(
         _lastGeneratedOtpResult.value = null
     }
 
+    fun dismissLastOtpBanner() {
+        _lastGeneratedOtpResult.value = null
+    }
+
     fun refreshAdminData() {
         viewModelScope.launch {
+            if (!_isSuperAdminAuthorized.value) {
+                _adminUsersState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
+                _adminRequestsState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
+                return@launch
+            }
             _adminUsersState.value = UiState.Loading
             _adminRequestsState.value = UiState.Loading
             val usersRes = repository.adminFetchAllUsers()
@@ -845,6 +884,9 @@ class EthioFitnessViewModel(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.localizedMessage ?: "Failed to load verification requests.") }
             )
+            if (usersRes.isSuccess || reqsRes.isSuccess) {
+                _adminLastSyncedMillis.value = System.currentTimeMillis()
+            }
         }
     }
 
@@ -859,10 +901,27 @@ class EthioFitnessViewModel(
             val res = repository.adminActivateUserSubscription(targetUserId, planTier, billingCycle)
             _isAdminBusy.value = false
             res.onSuccess {
-                _actionMessage.value = "Activated ${planTier.label} (${billingCycle.label}) for $targetName!"
+                _actionMessage.value = "Approved & activated ${planTier.label} (${billingCycle.label}) for $targetName!"
                 refreshAdminData()
             }.onFailure { err ->
                 _actionMessage.value = err.localizedMessage ?: "Failed to activate subscription."
+            }
+        }
+    }
+
+    fun adminRejectVerification(
+        targetUserId: String,
+        targetName: String
+    ) {
+        viewModelScope.launch {
+            _isAdminBusy.value = true
+            val res = repository.adminRejectVerificationRequest(targetUserId)
+            _isAdminBusy.value = false
+            res.onSuccess {
+                _actionMessage.value = "Rejected Telebirr request for $targetName."
+                refreshAdminData()
+            }.onFailure { err ->
+                _actionMessage.value = err.localizedMessage ?: "Failed to reject transaction."
             }
         }
     }

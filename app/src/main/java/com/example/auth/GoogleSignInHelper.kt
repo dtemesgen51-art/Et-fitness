@@ -69,9 +69,8 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
+import com.example.data.FirebaseConnectionManager
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -95,7 +94,11 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ): Job? {
-    val hasUser = try { Firebase.auth.currentUser != null } catch (_: Throwable) { false }
+    val auth = FirebaseConnectionManager.getAuthOrNull(context) ?: run {
+        onUnauthenticated()
+        return null
+    }
+    val hasUser = try { auth.currentUser != null } catch (_: Throwable) { false }
     if (hasUser) {
         onAuthSuccess()
         return null
@@ -123,7 +126,7 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -160,10 +163,14 @@ fun onGoogleSignInClicked(
         .build()
     scope.launch {
         try {
+            val auth = FirebaseConnectionManager.getAuthOrNull(context) ?: run {
+                onAuthError("Firebase is unavailable on this device. Tap Continue without Firebase to open the app now.")
+                return@launch
+            }
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type received.")
@@ -186,6 +193,7 @@ fun onGoogleSignInClicked(
 fun signOut(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    context: Context? = null,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
@@ -195,7 +203,11 @@ fun signOut(
             } catch (e: Exception) {
                 Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching {
+                    val auth = context?.let { FirebaseConnectionManager.getAuthOrNull(it) }
+                        ?: com.google.firebase.auth.FirebaseAuth.getInstance()
+                    auth.signOut()
+                }
                 onSignOutComplete()
             }
         }
@@ -207,7 +219,9 @@ fun AuthScreen(
     currentLanguage: AppLanguage,
     strings: LocalizedStrings,
     onLanguageSelected: (AppLanguage) -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueWithoutFirebase: (() -> Unit)? = null,
+    firebaseUnavailableReason: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -220,6 +234,7 @@ fun AuthScreen(
 
     LaunchedEffect(credentialManager) {
         val cm = credentialManager ?: return@LaunchedEffect
+        if (firebaseUnavailableReason != null) return@LaunchedEffect
         autoSignInJob = try {
             attemptAutoSignIn(
                 context = context,
@@ -415,6 +430,42 @@ fun AuthScreen(
                         Text(
                             text = strings.signInWithGoogle,
                             style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+
+                if (!firebaseUnavailableReason.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "Firebase couldn't connect right now ($firebaseUnavailableReason). You can continue without Firebase and log in later.",
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp)
+                        )
+                    }
+                }
+
+                if (onContinueWithoutFirebase != null) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            autoSignInJob?.cancel()
+                            onContinueWithoutFirebase()
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("continue_without_firebase_button")
+                    ) {
+                        Text(
+                            text = "Continue without Firebase (Login later)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

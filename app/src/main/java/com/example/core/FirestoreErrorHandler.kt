@@ -27,7 +27,12 @@ fun handleFirestoreError(
         ?: exception
 
     return try {
-        val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+        val currentUser = runCatching {
+            val apps = com.google.firebase.FirebaseApp.getApps(
+                com.google.firebase.FirebaseApp.getInstance().applicationContext
+            )
+            if (apps.isNotEmpty()) FirebaseAuth.getInstance().currentUser else null
+        }.getOrNull()
 
         val providerInfoList = currentUser?.providerData?.map { provider ->
             JSONObject().apply {

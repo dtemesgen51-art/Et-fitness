@@ -16,6 +16,8 @@
 
 # Keep Firebase Firestore, Auth, AI, App Check, and Timestamp classes
 -keep class com.google.firebase.FirebaseApp { *; }
+-keep class com.google.firebase.FirebaseOptions { *; }
+-keep class com.google.firebase.FirebaseOptions$Builder { *; }
 -keep class com.google.firebase.provider.** { *; }
 -keep class com.google.firebase.firestore.** { *; }
 -keep class com.google.firebase.auth.** { *; }

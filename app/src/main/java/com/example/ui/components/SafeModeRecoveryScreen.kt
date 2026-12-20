@@ -49,7 +49,8 @@ import com.example.core.CrashDiagnosticReport
 fun SafeModeRecoveryScreen(
     report: CrashDiagnosticReport?,
     onRetryOpenApp: () -> Unit,
-    onResetCacheAndRetry: () -> Unit
+    onResetCacheAndRetry: () -> Unit,
+    onContinueWithoutFirebase: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     Box(
@@ -98,7 +99,7 @@ fun SafeModeRecoveryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "አፕሊኬሽኑ እንዳይዘጋብዎ በሴፍ ሞድ (Safe Mode) ተከፍቷል። የእርስዎ መረጃ ደህንነቱ የተጠበቀ ነው።",
+                    text = "አፕሊኬሽኑ እንዳይዘጋብዎ በሴፍ ሞድ (Safe Mode) ተከፍቷል። ያለ Firebase መቀጠልም ይችላሉ።",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -152,12 +153,37 @@ fun SafeModeRecoveryScreen(
                 }
             }
 
+            if (onContinueWithoutFirebase != null) {
+                Button(
+                    onClick = onContinueWithoutFirebase,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("safe_mode_continue_no_firebase_button")
+                ) {
+                    Text("Continue without Firebase / ያለ Firebase ቀጥል", fontWeight = FontWeight.Bold)
+                }
+            }
+
             Button(
                 onClick = onRetryOpenApp,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+                    containerColor = if (onContinueWithoutFirebase != null) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    contentColor = if (onContinueWithoutFirebase != null) {
+                        MaterialTheme.colorScheme.onSecondary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    }
                 ),
                 modifier = Modifier
                     .fillMaxWidth()

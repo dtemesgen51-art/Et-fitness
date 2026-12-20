@@ -60,6 +60,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,9 +94,9 @@ import com.example.core.EthioNotificationHelper
 import com.example.core.EthioStrings
 import com.example.core.LanguagePreferences
 import com.example.core.ThemePreferences
-import com.example.core.configureAppCheck
-import com.example.data.EthioFirestoreProvider
 import com.example.data.EthioFitnessRepository
+import com.example.data.FirebaseConnectionManager
+import com.example.data.FirebaseConnectionStatus
 import com.example.data.GeminiFoodAndWorkoutService
 import com.example.model.EffectiveSubscriptionInfo
 import com.example.model.MealBudgetTier
@@ -114,15 +115,13 @@ import com.example.ui.components.TelebirrUpgradeModal
 import com.example.ui.components.TrainerChatModal
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FoodScannerScreen
+import com.example.ui.screens.LocalGuestAppShell
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileAndSubscriptionScreen
 import com.example.ui.screens.SuperAdminDashboardScreen
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.EthioFitnessTheme
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_SCANNER = "scanner"
@@ -139,22 +138,15 @@ class MainActivity : ComponentActivity() {
         // Ensure crash guard is active even if process was restored directly into MainActivity.
         runCatching { application?.let { CrashRecoveryManager.installGlobalHandler(it) } }
 
-        // Initialize Firebase, App Check, persistent Firestore offline cache & channels safely.
+        // Keep startup minimal and crash-free: Firebase connects lazily via FirebaseConnectionManager.
         if (!enterSafeMode) {
-            runCatching {
-                val appCtx = applicationContext ?: this
-                if (FirebaseApp.getApps(appCtx).isEmpty()) {
-                    FirebaseApp.initializeApp(appCtx)
-                }
-            }
-            runCatching { configureAppCheck(this, intent) }
-            runCatching { EthioFirestoreProvider.getDatabaseOrNull(this) }
             runCatching { EthioNotificationHelper.ensureChannels(this) }
         }
         runCatching { enableEdgeToEdge() }
 
         setContent {
             var inSafeMode by remember { mutableStateOf(enterSafeMode) }
+            var startWithoutFirebase by remember { mutableStateOf(false) }
             val crashReport = remember(inSafeMode) {
                 if (inSafeMode) CrashRecoveryManager.getLastCrashReport(this) else null
             }
@@ -184,10 +176,17 @@ class MainActivity : ComponentActivity() {
                         report = crashReport,
                         onRetryOpenApp = {
                             CrashRecoveryManager.clearCrashState(this@MainActivity)
+                            startWithoutFirebase = false
                             inSafeMode = false
                         },
                         onResetCacheAndRetry = {
                             CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
+                            startWithoutFirebase = false
+                            inSafeMode = false
+                        },
+                        onContinueWithoutFirebase = {
+                            CrashRecoveryManager.clearCrashState(this@MainActivity)
+                            startWithoutFirebase = true
                             inSafeMode = false
                         }
                     )
@@ -197,7 +196,8 @@ class MainActivity : ComponentActivity() {
                         onThemeModeSelected = { nextMode ->
                             themeMode = nextMode
                             runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
-                        }
+                        },
+                        initialNoFirebaseMode = startWithoutFirebase
                     )
                 }
             }
@@ -207,31 +207,45 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        runCatching { configureAppCheck(this, intent) }
     }
 }
 
 @Composable
 fun AppNavigation(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    onThemeModeSelected: (AppThemeMode) -> Unit = {}
+    onThemeModeSelected: (AppThemeMode) -> Unit = {},
+    initialNoFirebaseMode: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
-    val firebaseAuth = remember(context) {
-        runCatching {
-            val appCtx = context.applicationContext ?: context
-            if (FirebaseApp.getApps(appCtx).isEmpty()) {
-                FirebaseApp.initializeApp(appCtx)
-            }
-            Firebase.auth
-        }.getOrNull()
+    var useLocalNoFirebaseMode by remember(initialNoFirebaseMode) {
+        mutableStateOf(initialNoFirebaseMode)
+    }
+    var forcedAuthScreen by remember { mutableStateOf(false) }
+    var retryConnectToken by remember { mutableIntStateOf(0) }
+
+    val firebaseStatus by FirebaseConnectionManager.status.collectAsStateWithLifecycle()
+    val firebaseReady = remember(context, retryConnectToken, useLocalNoFirebaseMode) {
+        if (useLocalNoFirebaseMode) {
+            false
+        } else {
+            FirebaseConnectionManager.ensureConnected(context)
+        }
+    }
+    val firebaseAuth = remember(context, firebaseReady, retryConnectToken) {
+        if (firebaseReady) {
+            FirebaseConnectionManager.getAuthOrNull(context)
+        } else {
+            null
+        }
     }
 
-    var currentUser by remember { mutableStateOf(runCatching { firebaseAuth?.currentUser }.getOrNull()) }
+    var currentUser by remember(firebaseAuth) {
+        mutableStateOf(runCatching { firebaseAuth?.currentUser }.getOrNull())
+    }
     var guestLanguage by remember {
         mutableStateOf(runCatching { LanguagePreferences.loadLanguage(context) }.getOrDefault(AppLanguage.EN))
     }
@@ -251,36 +265,36 @@ fun AppNavigation(
 
     val user = currentUser
     val app = context.applicationContext as? Application
-    if (firebaseAuth == null || app == null) {
-        val strings = EthioStrings.forLanguage(guestLanguage)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = strings.appName,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Unable to initialize secure services on this device. Please update Google Play Services and reopen the app.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+    val unavailableReason = (firebaseStatus as? FirebaseConnectionStatus.Unavailable)?.reason
+
+    val requestFirebaseSignIn: () -> Unit = {
+        FirebaseConnectionManager.resetAndRetry(context)
+        useLocalNoFirebaseMode = false
+        forcedAuthScreen = true
+        retryConnectToken += 1
+    }
+
+    val enterLocalMode: () -> Unit = {
+        forcedAuthScreen = false
+        useLocalNoFirebaseMode = true
+    }
+
+    if (useLocalNoFirebaseMode || app == null || (firebaseAuth == null && !forcedAuthScreen)) {
+        LocalGuestAppShell(
+            firebaseUnavailableReason = unavailableReason,
+            themeMode = themeMode,
+            onThemeModeSelected = onThemeModeSelected,
+            currentLanguage = guestLanguage,
+            onLanguageSelected = { lang ->
+                guestLanguage = lang
+                runCatching { LanguagePreferences.saveLanguage(context, lang) }
+            },
+            onRequestFirebaseSignIn = requestFirebaseSignIn
+        )
         return
     }
 
-    if (user == null) {
+    if (firebaseAuth == null || user == null) {
         val strings = EthioStrings.forLanguage(guestLanguage)
         AuthScreen(
             currentLanguage = guestLanguage,
@@ -290,7 +304,17 @@ fun AppNavigation(
                 runCatching { LanguagePreferences.saveLanguage(context, lang) }
             },
             onAuthSuccess = {
-                currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
+                forcedAuthScreen = false
+                useLocalNoFirebaseMode = false
+                currentUser = runCatching {
+                    FirebaseConnectionManager.getAuthOrNull(context)?.currentUser
+                }.getOrNull()
+            },
+            onContinueWithoutFirebase = enterLocalMode,
+            firebaseUnavailableReason = if (firebaseAuth == null) {
+                unavailableReason ?: "Firebase could not initialize on this device."
+            } else {
+                unavailableReason
             }
         )
     } else {
@@ -309,12 +333,15 @@ fun AppNavigation(
                     report = CrashRecoveryManager.getLastCrashReport(context),
                     onRetryOpenApp = {
                         CrashRecoveryManager.clearCrashState(context)
+                        FirebaseConnectionManager.resetAndRetry(context)
+                        retryConnectToken += 1
                         currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
                     },
                     onResetCacheAndRetry = {
                         CrashRecoveryManager.clearNonAuthLocalCaches(context)
                         currentUser = null
-                    }
+                    },
+                    onContinueWithoutFirebase = enterLocalMode
                 )
             } else {
                 val viewModel: EthioFitnessViewModel = viewModel(
@@ -337,11 +364,13 @@ fun AppNavigation(
                     viewModel = viewModel,
                     themeMode = themeMode,
                     onThemeModeSelected = onThemeModeSelected,
+                    onContinueWithoutFirebase = enterLocalMode,
                     onSignOut = {
                         if (credentialManager != null) {
                             signOut(
                                 credentialManager = credentialManager,
                                 scope = scope,
+                                context = context,
                                 onSignOutComplete = {
                                     currentUser = null
                                 }
@@ -362,6 +391,7 @@ private fun AuthenticatedAppRoot(
     viewModel: EthioFitnessViewModel,
     themeMode: AppThemeMode,
     onThemeModeSelected: (AppThemeMode) -> Unit,
+    onContinueWithoutFirebase: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
@@ -402,7 +432,7 @@ private fun AuthenticatedAppRoot(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -432,6 +462,14 @@ private fun AuthenticatedAppRoot(
                         ) {
                             Text(text = strings.signOut)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onContinueWithoutFirebase,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("error_continue_without_firebase_button")
+                    ) {
+                        Text(text = "Continue without Firebase")
                     }
                 }
             }

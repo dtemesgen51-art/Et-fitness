@@ -154,31 +154,48 @@ class GeminiFoodAndWorkoutService(
         thinkingConfig = thinkingConfig { thinkingLevel = level }
     }
 
+    private fun ensureFirebaseAiReady() {
+        val ctx = context ?: return
+        runCatching {
+            if (FirebaseConnectionManager.ensureConnected(ctx)) {
+                com.example.core.configureAppCheck(ctx, null)
+            }
+        }
+    }
+
     private val primaryFoodModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = PRIMARY_MODEL, generationConfig = foodConfig(ThinkingLevel.LOW))
     }
     private val fallbackFoodModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = FALLBACK_MODEL, generationConfig = foodConfig(ThinkingLevel.MINIMAL))
     }
 
     private val primaryMealPlanModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = PRIMARY_MODEL, generationConfig = mealPlanConfig(ThinkingLevel.LOW))
     }
     private val fallbackMealPlanModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = FALLBACK_MODEL, generationConfig = mealPlanConfig(ThinkingLevel.MINIMAL))
     }
 
     private val primaryWorkoutModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = PRIMARY_MODEL, generationConfig = workoutConfig(ThinkingLevel.LOW))
     }
     private val fallbackWorkoutModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = FALLBACK_MODEL, generationConfig = workoutConfig(ThinkingLevel.MINIMAL))
     }
 
     private val primaryCoachModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = PRIMARY_MODEL, generationConfig = textConfig(ThinkingLevel.LOW))
     }
     private val fallbackCoachModel by lazy {
+        ensureFirebaseAiReady()
         Firebase.ai.generativeModel(modelName = FALLBACK_MODEL, generationConfig = textConfig(ThinkingLevel.MINIMAL))
     }
 

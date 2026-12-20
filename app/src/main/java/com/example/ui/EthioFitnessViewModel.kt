@@ -13,7 +13,6 @@ import com.example.core.EthioAlarmScheduler
 import com.example.core.EthioFitnessRules
 import com.example.core.EthioNotificationHelper
 import com.example.core.LanguagePreferences
-import com.example.core.OfflineMealPlanCache
 import com.example.core.SecurityEncryptionHelper
 import com.example.data.AdminUserActivitySummary
 import com.example.data.EthioFitnessRepository
@@ -90,9 +89,7 @@ class EthioFitnessViewModel(
     private val _workoutGenState = MutableStateFlow<WorkoutGenerationState>(WorkoutGenerationState.Idle)
     val workoutGenState: StateFlow<WorkoutGenerationState> = _workoutGenState.asStateFlow()
 
-    private val _dailyMealPlanState = MutableStateFlow<UiState<GeneratedDailyMealPlan>?>(
-        runCatching { OfflineMealPlanCache.load(application, currentUserId)?.let { UiState.Success(it) } }.getOrNull()
-    )
+    private val _dailyMealPlanState = MutableStateFlow<UiState<GeneratedDailyMealPlan>?>(null)
     val dailyMealPlanState: StateFlow<UiState<GeneratedDailyMealPlan>?> = _dailyMealPlanState.asStateFlow()
 
     private val _sportClipGuideState = MutableStateFlow<UiState<Pair<String, String>>?>(null)
@@ -237,40 +234,44 @@ class EthioFitnessViewModel(
         )
 
     val todayMealsState: StateFlow<UiState<List<MealLog>>> =
-        repository.observeTodayMeals(currentUserId, dateKey)
-            .toUiStateFlow("Failed to load today's meals")
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        _retryTrigger.flatMapLatest {
+            repository.observeTodayMeals(currentUserId, dateKey)
+                .toUiStateFlow("Failed to load today's meals")
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
 
     val recentMealsState: StateFlow<UiState<List<MealLog>>> =
-        repository.observeRecentMeals(currentUserId, sevenDaysAgoKey)
-            .toUiStateFlow("Failed to load weekly meals")
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        _retryTrigger.flatMapLatest {
+            repository.observeRecentMeals(currentUserId, sevenDaysAgoKey)
+                .toUiStateFlow("Failed to load weekly meals")
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
 
     val todayWorkoutState: StateFlow<UiState<WorkoutLog?>> =
-        repository.observeTodayWorkout(currentUserId, dateKey)
-            .toUiStateFlow("Failed to load today's workout")
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        _retryTrigger.flatMapLatest {
+            repository.observeTodayWorkout(currentUserId, dateKey)
+                .toUiStateFlow("Failed to load today's workout")
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
 
     val recentWorkoutsState: StateFlow<UiState<List<WorkoutLog>>> =
-        repository.observeRecentWorkouts(currentUserId, sevenDaysAgoKey)
-            .toUiStateFlow("Failed to load weekly workouts")
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        _retryTrigger.flatMapLatest {
+            repository.observeRecentWorkouts(currentUserId, sevenDaysAgoKey)
+                .toUiStateFlow("Failed to load weekly workouts")
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
 
     private val vmExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e(TAG, "Handled ViewModel coroutine error safely: ${throwable.message}", throwable)
@@ -835,21 +836,14 @@ class EthioFitnessViewModel(
             _dailyMealPlanState.value = UiState.Loading
             try {
                 val plan = aiService.generateDailyMealPlan(profile, budgetTier, _currentLanguage.value)
-                OfflineMealPlanCache.save(getApplication(), currentUserId, plan)
                 _dailyMealPlanState.value = UiState.Success(plan)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Daily meal plan failed", e)
-                val cached = OfflineMealPlanCache.load(getApplication(), currentUserId)
-                if (cached != null) {
-                    _dailyMealPlanState.value = UiState.Success(cached)
-                    _actionMessage.value = "Offline mode: showing your last saved nutrition plan."
-                } else {
-                    _dailyMealPlanState.value = UiState.Error(
-                        e.localizedMessage ?: "Could not generate daily meal plan."
-                    )
-                }
+                _dailyMealPlanState.value = UiState.Error(
+                    e.localizedMessage ?: "Could not generate daily meal plan."
+                )
             }
         }
     }

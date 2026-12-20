@@ -23,11 +23,8 @@ private var installedProviderTag: String? = null
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         val appCtx = context.applicationContext ?: context
-        if (FirebaseApp.getApps(appCtx).isEmpty()) {
-            FirebaseApp.initializeApp(appCtx)
-        }
-        val app = FirebaseApp.getApps(appCtx).firstOrNull() ?: return
-        val appCheck = FirebaseAppCheck.getInstance()
+        val app = com.example.data.FirebaseConnectionManager.getAppOrNull(appCtx) ?: return
+        val appCheck = FirebaseAppCheck.getInstance(app)
 
         if (modePrefsHasInjectedToken(appCtx) && !BuildConfig.DEBUG) {
             if (installedProviderTag != "debug:user_stored") {
@@ -106,10 +103,8 @@ fun applyUserAppCheckDebugToken(context: Context, rawToken: String) {
     if (cleanToken.isEmpty()) return
     try {
         val appCtx = context.applicationContext ?: context
-        if (FirebaseApp.getApps(appCtx).isEmpty()) {
-            FirebaseApp.initializeApp(appCtx)
-        }
-        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        val app = com.example.data.FirebaseConnectionManager.getAppOrNull(appCtx) ?: return
+        val persistenceKey = app.persistenceKey
         appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
             .edit()
             .putString(DEBUG_SECRET_KEY, cleanToken)
@@ -118,7 +113,7 @@ fun applyUserAppCheckDebugToken(context: Context, rawToken: String) {
             .edit()
             .putBoolean(KEY_INJECTED_DEBUG_TOKEN, true)
             .commit()
-        val appCheck = FirebaseAppCheck.getInstance()
+        val appCheck = FirebaseAppCheck.getInstance(app)
         appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
         installedProviderTag = "debug:$cleanToken"
     } catch (t: Throwable) {
@@ -129,10 +124,8 @@ fun applyUserAppCheckDebugToken(context: Context, rawToken: String) {
 fun clearUserAppCheckDebugToken(context: Context) {
     try {
         val appCtx = context.applicationContext ?: context
-        if (FirebaseApp.getApps(appCtx).isEmpty()) {
-            FirebaseApp.initializeApp(appCtx)
-        }
-        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        val app = com.example.data.FirebaseConnectionManager.getAppOrNull(appCtx) ?: return
+        val persistenceKey = app.persistenceKey
         appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
             .edit()
             .remove(DEBUG_SECRET_KEY)

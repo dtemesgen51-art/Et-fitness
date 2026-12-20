@@ -321,7 +321,7 @@ class EthioFitnessRepository(
                     "workoutStreak" to 0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }.mapValues { it.value!! }
+                ).entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
                 docRef.set(createPayload).await()
             } else {
                 val updatePayload = mutableMapOf<String, Any?>(
@@ -342,7 +342,7 @@ class EthioFitnessRepository(
                     "dailyCalorieGoal" to dailyCalories,
                     "onboardingCompleted" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }.mapValues { it.value!! }
+                ).entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
                 docRef.update(updatePayload).await()
 
                 // Release previous username lock after profile update succeeds
@@ -680,7 +680,7 @@ class EthioFitnessRepository(
                     "status" to "pending_verification",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }.mapValues { it.value!! }
+                ).entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
                 awaitWriteOrQueueOffline(reqRef.set(payload))
             } else {
                 val payload = mutableMapOf<String, Any?>(
@@ -696,7 +696,7 @@ class EthioFitnessRepository(
                     "receiptPreviewBase64" to safePreview,
                     "status" to "pending_verification",
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }.mapValues { it.value!! }
+                ).entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
                 awaitWriteOrQueueOffline(reqRef.update(payload))
             }
             Result.success(Unit)

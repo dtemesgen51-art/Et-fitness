@@ -323,7 +323,7 @@ private fun ReportStatPill(
 }
 
 fun copyWeeklyReportText(context: Context, reportText: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText("EthioFitness Weekly Report", reportText))
 }
 

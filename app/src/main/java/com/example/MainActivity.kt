@@ -86,6 +86,7 @@ import com.example.auth.AuthScreen
 import com.example.auth.signOut
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.core.CrashRecoveryManager
 import com.example.core.EthioFitnessRules
 import com.example.core.EthioHaptics
 import com.example.core.EthioNotificationHelper
@@ -107,6 +108,7 @@ import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.BusinessProposalVaultModal
 import com.example.ui.components.MedicalConditionModal
+import com.example.ui.components.SafeModeRecoveryScreen
 import com.example.ui.components.SponsorSubmissionModal
 import com.example.ui.components.TelebirrUpgradeModal
 import com.example.ui.components.TrainerChatModal
@@ -130,21 +132,32 @@ const val ROUTE_SUPER_ADMIN = "super_admin"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        val enterSafeMode = CrashRecoveryManager.shouldEnterSafeMode(this, intent)
+        // Drop potentially corrupted savedInstanceState when recovering from a startup crash.
+        super.onCreate(if (enterSafeMode) null else savedInstanceState)
 
-        // Initialize Firebase, App Check, persistent Firestore offline cache & channels safely
-        runCatching {
-            val appCtx = applicationContext ?: this
-            if (FirebaseApp.getApps(appCtx).isEmpty()) {
-                FirebaseApp.initializeApp(appCtx)
+        // Ensure crash guard is active even if process was restored directly into MainActivity.
+        runCatching { application?.let { CrashRecoveryManager.installGlobalHandler(it) } }
+
+        // Initialize Firebase, App Check, persistent Firestore offline cache & channels safely.
+        if (!enterSafeMode) {
+            runCatching {
+                val appCtx = applicationContext ?: this
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
             }
+            runCatching { configureAppCheck(this, intent) }
+            runCatching { EthioFirestoreProvider.getDatabaseOrNull(this) }
+            runCatching { EthioNotificationHelper.ensureChannels(this) }
         }
-        runCatching { configureAppCheck(this, intent) }
-        runCatching { EthioFirestoreProvider.getDatabase(this) }
-        runCatching { EthioNotificationHelper.ensureChannels(this) }
         runCatching { enableEdgeToEdge() }
 
         setContent {
+            var inSafeMode by remember { mutableStateOf(enterSafeMode) }
+            val crashReport = remember(inSafeMode) {
+                if (inSafeMode) CrashRecoveryManager.getLastCrashReport(this) else null
+            }
             var themeMode by remember {
                 mutableStateOf(
                     runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
@@ -156,14 +169,37 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.LIGHT -> false
                 AppThemeMode.SYSTEM -> systemDark
             }
+
+            // Reset consecutive crash counter once the app renders stably for 6 seconds.
+            LaunchedEffect(inSafeMode) {
+                if (!inSafeMode) {
+                    kotlinx.coroutines.delay(6_000L)
+                    CrashRecoveryManager.markLaunchHealthy(this@MainActivity)
+                }
+            }
+
             EthioFitnessTheme(darkTheme = darkTheme) {
-                AppNavigation(
-                    themeMode = themeMode,
-                    onThemeModeSelected = { nextMode ->
-                        themeMode = nextMode
-                        runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
-                    }
-                )
+                if (inSafeMode) {
+                    SafeModeRecoveryScreen(
+                        report = crashReport,
+                        onRetryOpenApp = {
+                            CrashRecoveryManager.clearCrashState(this@MainActivity)
+                            inSafeMode = false
+                        },
+                        onResetCacheAndRetry = {
+                            CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
+                            inSafeMode = false
+                        }
+                    )
+                } else {
+                    AppNavigation(
+                        themeMode = themeMode,
+                        onThemeModeSelected = { nextMode ->
+                            themeMode = nextMode
+                            runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
+                        }
+                    )
+                }
             }
         }
     }
@@ -260,41 +296,63 @@ fun AppNavigation(
     } else {
         val uid = user.uid
         key(uid) {
-            val viewModel: EthioFitnessViewModel = viewModel(
-                key = uid,
-                factory = viewModelFactory {
-                    initializer {
-                        EthioFitnessViewModel(
-                            application = app,
-                            repository = EthioFitnessRepository(app),
-                            aiService = GeminiFoodAndWorkoutService(app),
-                            currentUserId = uid,
-                            userEmail = user.email.orEmpty(),
-                            initialDisplayName = user.displayName.orEmpty()
-                        )
-                    }
+            val repositoryResult = remember(app, uid) {
+                runCatching { EthioFitnessRepository(app) }
+            }
+            val repository = repositoryResult.getOrNull()
+            if (repository == null) {
+                val repoErr = repositoryResult.exceptionOrNull()
+                if (repoErr != null) {
+                    CrashRecoveryManager.recordException(context, Thread.currentThread().name, true, repoErr)
                 }
-            )
-
-            AuthenticatedAppRoot(
-                viewModel = viewModel,
-                themeMode = themeMode,
-                onThemeModeSelected = onThemeModeSelected,
-                onSignOut = {
-                    if (credentialManager != null) {
-                        signOut(
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            onSignOutComplete = {
-                                currentUser = null
-                            }
-                        )
-                    } else {
-                        runCatching { firebaseAuth.signOut() }
+                SafeModeRecoveryScreen(
+                    report = CrashRecoveryManager.getLastCrashReport(context),
+                    onRetryOpenApp = {
+                        CrashRecoveryManager.clearCrashState(context)
+                        currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
+                    },
+                    onResetCacheAndRetry = {
+                        CrashRecoveryManager.clearNonAuthLocalCaches(context)
                         currentUser = null
                     }
-                }
-            )
+                )
+            } else {
+                val viewModel: EthioFitnessViewModel = viewModel(
+                    key = uid,
+                    factory = viewModelFactory {
+                        initializer {
+                            EthioFitnessViewModel(
+                                application = app,
+                                repository = repository,
+                                aiService = GeminiFoodAndWorkoutService(app),
+                                currentUserId = uid,
+                                userEmail = user.email.orEmpty(),
+                                initialDisplayName = user.displayName.orEmpty()
+                            )
+                        }
+                    }
+                )
+
+                AuthenticatedAppRoot(
+                    viewModel = viewModel,
+                    themeMode = themeMode,
+                    onThemeModeSelected = onThemeModeSelected,
+                    onSignOut = {
+                        if (credentialManager != null) {
+                            signOut(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onSignOutComplete = {
+                                    currentUser = null
+                                }
+                            )
+                        } else {
+                            runCatching { firebaseAuth.signOut() }
+                            currentUser = null
+                        }
+                    }
+                )
+            }
         }
     }
 }

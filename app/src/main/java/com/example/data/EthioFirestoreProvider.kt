@@ -19,6 +19,15 @@ object EthioFirestoreProvider {
     @Volatile
     private var configuredDb: FirebaseFirestore? = null
 
+    fun getDatabaseOrNull(context: Context): FirebaseFirestore? {
+        return try {
+            getDatabase(context)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Firestore completely unavailable on this device: ${t.message}", t)
+            null
+        }
+    }
+
     fun getDatabase(context: Context): FirebaseFirestore {
         configuredDb?.let { return it }
         synchronized(lock) {

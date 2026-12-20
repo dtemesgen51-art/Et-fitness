@@ -778,9 +778,11 @@ fun SponsorSubmissionModal(
                                 )
                             }
                             TextButton(onClick = {
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("Telebirr", EthioFitnessRules.TELEBIRR_PHONE_NUMBER))
-                                Toast.makeText(context, strings.copiedToast, Toast.LENGTH_SHORT).show()
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                if (cb != null) {
+                                    cb.setPrimaryClip(ClipData.newPlainText("Telebirr", EthioFitnessRules.TELEBIRR_PHONE_NUMBER))
+                                    Toast.makeText(context, strings.copiedToast, Toast.LENGTH_SHORT).show()
+                                }
                             }) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = strings.copyNumber, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))

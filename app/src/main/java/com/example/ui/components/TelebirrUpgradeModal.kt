@@ -264,9 +264,11 @@ fun TelebirrUpgradeModal(
                                 userPhone = userPhone,
                                 userUsername = userUsername
                             )
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("EthioFitness Verification Details", note))
-                            Toast.makeText(context, "Verification details copied!", Toast.LENGTH_SHORT).show()
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (cb != null) {
+                                cb.setPrimaryClip(ClipData.newPlainText("EthioFitness Verification Details", note))
+                                Toast.makeText(context, "Verification details copied!", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -402,19 +404,21 @@ fun TelebirrUpgradeModal(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(
-                                            ClipData.newPlainText(
-                                                "Telebirr Phone Number",
-                                                EthioFitnessRules.TELEBIRR_PHONE_NUMBER
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        if (clipboard != null) {
+                                            clipboard.setPrimaryClip(
+                                                ClipData.newPlainText(
+                                                    "Telebirr Phone Number",
+                                                    EthioFitnessRules.TELEBIRR_PHONE_NUMBER
+                                                )
                                             )
-                                        )
-                                        copiedJustNow = true
-                                        Toast.makeText(
-                                            context,
-                                            "${strings.copiedToast} ${EthioFitnessRules.TELEBIRR_PHONE_NUMBER}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                            copiedJustNow = true
+                                            Toast.makeText(
+                                                context,
+                                                "${strings.copiedToast} ${EthioFitnessRules.TELEBIRR_PHONE_NUMBER}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
@@ -1026,8 +1030,8 @@ fun shareReceiptToTelegram(
         userUsername = userUsername
     )
 
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("EthioFitness Verification Details", verificationNote))
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    clipboard?.setPrimaryClip(ClipData.newPlainText("EthioFitness Verification Details", verificationNote))
 
     val targetUri = receipt?.shareUri ?: receipt?.uri
     if (receipt != null && targetUri != null) {

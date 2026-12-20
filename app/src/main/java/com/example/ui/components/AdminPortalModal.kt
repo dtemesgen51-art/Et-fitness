@@ -244,9 +244,11 @@ fun AdminPortalModal(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cb.setPrimaryClip(ClipData.newPlainText("EthioFitness OTP", lastGeneratedOtp.second))
-                                    Toast.makeText(context, "OTP copied!", Toast.LENGTH_SHORT).show()
+                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    if (cb != null) {
+                                        cb.setPrimaryClip(ClipData.newPlainText("EthioFitness OTP", lastGeneratedOtp.second))
+                                        Toast.makeText(context, "OTP copied!", Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 modifier = Modifier.height(48.dp)
                             ) {
@@ -666,9 +668,11 @@ private fun AdminAccessErrorCard(
                     )
                     TextButton(
                         onClick = {
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("Admin UID", currentUserUid))
-                            Toast.makeText(context, "UID copied!", Toast.LENGTH_SHORT).show()
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (cb != null) {
+                                cb.setPrimaryClip(ClipData.newPlainText("Admin UID", currentUserUid))
+                                Toast.makeText(context, "UID copied!", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier
                             .height(48.dp)

@@ -462,15 +462,15 @@ fun OnboardingScreen(
                             else -> null
                         }
 
-                        if (validationError == null) {
+                        if (validationError == null && age != null && weight != null && height != null) {
                             onSubmitProfile(
                                 trimmedName,
                                 cleanUsername,
                                 normalizedPhone,
-                                age!!,
+                                age,
                                 gender,
-                                weight!!,
-                                height!!,
+                                weight,
+                                height,
                                 fitnessGoal,
                                 if (fitnessGoal == "Muscle Gain") targetMuscleGroup else null,
                                 activityLevel,

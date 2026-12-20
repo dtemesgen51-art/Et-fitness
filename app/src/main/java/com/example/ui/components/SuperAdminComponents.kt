@@ -133,7 +133,7 @@ internal fun formatBytesLabel(bytes: Long?): String {
 }
 
 private fun copyToClipboard(context: Context, label: String, text: String, toastMessage: String) {
-    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cb.setPrimaryClip(ClipData.newPlainText(label, text))
     Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
 }

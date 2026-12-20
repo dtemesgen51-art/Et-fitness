@@ -37,6 +37,7 @@ import com.example.model.VideoWorkoutCourse
 import com.example.model.WorkoutLog
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -271,9 +272,20 @@ class EthioFitnessViewModel(
                 initialValue = UiState.Loading
             )
 
+    private val vmExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Handled ViewModel coroutine error safely: ${throwable.message}", throwable)
+    }
+
     val approvedSponsorshipsState: StateFlow<List<Sponsorship>> =
         _retryTrigger.flatMapLatest {
             repository.observeApprovedSponsorships()
+                .catch { err ->
+                    Log.w(TAG, "Sponsors stream error suppressed: ${err.message}")
+                    emit(emptyList())
+                }
+        }.catch { err ->
+            Log.w(TAG, "Sponsors outer stream error suppressed: ${err.message}")
+            emit(emptyList())
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -286,7 +298,11 @@ class EthioFitnessViewModel(
     ) { profileUi, verifUi ->
         val profile = (profileUi as? UiState.Success)?.data
         val verif = (verifUi as? UiState.Success)?.data
-        EthioFitnessRules.resolveEffectiveSubscription(profile, verif)
+        runCatching { EthioFitnessRules.resolveEffectiveSubscription(profile, verif) }
+            .getOrElse { EthioFitnessRules.resolveEffectiveSubscription(null, null) }
+    }.catch { err ->
+        Log.w(TAG, "Subscription combine error suppressed: ${err.message}")
+        emit(EthioFitnessRules.resolveEffectiveSubscription(null, null))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -294,63 +310,86 @@ class EthioFitnessViewModel(
     )
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(vmExceptionHandler) {
             _isCheckingAdminAccess.value = true
-            _isSuperAdminAuthorized.value = repository.checkIsCurrentUserAdmin()
-            _isCheckingAdminAccess.value = false
+            _isSuperAdminAuthorized.value = try {
+                repository.checkIsCurrentUserAdmin()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w(TAG, "Admin check failed safely: ${t.message}")
+                false
+            } finally {
+                _isCheckingAdminAccess.value = false
+            }
         }
 
-        viewModelScope.launch {
+        viewModelScope.launch(vmExceptionHandler) {
             userProfileState.collect { state ->
                 val profile = (state as? UiState.Success)?.data ?: return@collect
 
-                // Sync preferred language from Firestore without overriding an in-flight user tap
-                val profileLangCode = profile.preferredLanguage.trim().lowercase()
-                if (profileLangCode in setOf("en", "am", "om")) {
-                    if (pendingLanguageCode != null) {
-                        if (profileLangCode == pendingLanguageCode) {
+                try {
+                    // Sync preferred language from Firestore without overriding an in-flight user tap
+                    val profileLangCode = profile.preferredLanguage.trim().lowercase()
+                    if (profileLangCode in setOf("en", "am", "om")) {
+                        if (pendingLanguageCode != null) {
+                            if (profileLangCode == pendingLanguageCode) {
+                                lastFirestoreLanguage = profileLangCode
+                                pendingLanguageCode = null
+                            }
+                        } else if (profileLangCode != lastFirestoreLanguage) {
                             lastFirestoreLanguage = profileLangCode
-                            pendingLanguageCode = null
-                        }
-                    } else if (profileLangCode != lastFirestoreLanguage) {
-                        lastFirestoreLanguage = profileLangCode
-                        val profileLang = AppLanguage.fromCode(profileLangCode)
-                        if (profileLang != _currentLanguage.value) {
-                            _currentLanguage.value = profileLang
-                            LanguagePreferences.saveLanguage(getApplication(), profileLang)
+                            val profileLang = AppLanguage.fromCode(profileLangCode)
+                            if (profileLang != _currentLanguage.value) {
+                                _currentLanguage.value = profileLang
+                                LanguagePreferences.saveLanguage(getApplication(), profileLang)
+                            }
                         }
                     }
-                }
 
-                // Auto-notify user when an Admin generates a 1-time OTP for their account
-                val otpCode = profile.pendingOtpCode?.trim()
-                if (!otpCode.isNullOrBlank() && profile.pendingOtpUsed == false && otpCode != lastNotifiedOtpCode) {
-                    lastNotifiedOtpCode = otpCode
-                    val planTier = PlanTier.fromRaw(profile.pendingOtpPlanTier)
-                    val cycle = BillingCycle.fromRaw(profile.pendingOtpBillingCycle)
-                    val planLabel = "${planTier.label} (${cycle.label})"
-                    EthioNotificationHelper.showOtpReadyNotification(getApplication(), planLabel, otpCode)
-                }
+                    // Auto-notify user when an Admin generates a 1-time OTP for their account
+                    val otpCode = profile.pendingOtpCode?.trim()
+                    if (!otpCode.isNullOrBlank() && profile.pendingOtpUsed == false && otpCode != lastNotifiedOtpCode) {
+                        lastNotifiedOtpCode = otpCode
+                        val planTier = PlanTier.fromRaw(profile.pendingOtpPlanTier)
+                        val cycle = BillingCycle.fromRaw(profile.pendingOtpBillingCycle)
+                        val planLabel = "${planTier.label} (${cycle.label})"
+                        runCatching {
+                            EthioNotificationHelper.showOtpReadyNotification(getApplication(), planLabel, otpCode)
+                        }
+                    }
 
-                // Subscription auto-expiration lock when endDate has passed
-                if (!hasTriggeredAutoExpire && EthioFitnessRules.needsAutoExpirationLock(profile)) {
-                    hasTriggeredAutoExpire = true
-                    repository.autoExpireSubscriptionIfNeeded()
+                    // Subscription auto-expiration lock when endDate has passed
+                    if (!hasTriggeredAutoExpire && EthioFitnessRules.needsAutoExpirationLock(profile)) {
+                        hasTriggeredAutoExpire = true
+                        runCatching {
+                            repository.autoExpireSubscriptionIfNeeded()
+                        }.onFailure { err ->
+                            Log.w(TAG, "Auto-expire skipped safely: ${err.message}")
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Profile observer error suppressed: ${t.message}")
                 }
             }
         }
 
         // Sync daily subscription renewal reminder notifications (<= 10 days warning, <= 5 days urgent)
-        viewModelScope.launch {
+        viewModelScope.launch(vmExceptionHandler) {
             combine(effectiveSubscription, _currentLanguage) { sub, lang -> sub to lang }
+                .catch { err -> Log.w(TAG, "Renewal reminder flow error: ${err.message}") }
                 .collect { (sub, lang) ->
-                    EthioAlarmScheduler.syncSubscriptionRenewalReminder(
-                        context = getApplication(),
-                        isPaidActive = sub.isPaidActive,
-                        daysRemaining = sub.daysRemaining,
-                        planLabel = sub.planTier.label,
-                        language = lang
-                    )
+                    runCatching {
+                        EthioAlarmScheduler.syncSubscriptionRenewalReminder(
+                            context = getApplication(),
+                            isPaidActive = sub.isPaidActive,
+                            daysRemaining = sub.daysRemaining,
+                            planLabel = sub.planTier.label,
+                            language = lang
+                        )
+                    }
                 }
         }
     }

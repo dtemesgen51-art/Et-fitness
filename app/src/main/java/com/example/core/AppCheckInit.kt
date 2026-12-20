@@ -148,11 +148,37 @@ fun clearUserAppCheckDebugToken(context: Context) {
     }
 }
 
+private fun hasWebViewProvider(context: Context): Boolean {
+    return try {
+        val webViewPkg = android.webkit.WebView.getCurrentWebViewPackage()
+        if (webViewPkg != null) return true
+        val pm = context.packageManager
+        val candidates = listOf(
+            "com.google.android.webview",
+            "com.android.webview",
+            "com.android.chrome"
+        )
+        candidates.any { pkg ->
+            try {
+                pm.getPackageInfo(pkg, 0) != null
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    } catch (_: Throwable) {
+        false
+    }
+}
+
 private fun installRecaptchaIfConfigured(context: Context, appCheck: FirebaseAppCheck): Boolean {
     return try {
         val siteKey = context.getString(R.string.recaptcha_site_key)
         if (siteKey.isBlank()) {
             Log.e(TAG, "recaptcha_site_key resource string is blank.")
+            return false
+        }
+        if (!hasWebViewProvider(context)) {
+            Log.w(TAG, "No WebView provider detected; skipping reCAPTCHA App Check to prevent crash.")
             return false
         }
         if (installedProviderTag != "recaptcha:$siteKey") {

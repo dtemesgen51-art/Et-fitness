@@ -828,15 +828,15 @@ fun ProfileAndSubscriptionScreen(
                                     height == null || height !in 100.0..250.0 -> "Height must be 100-250 cm."
                                     else -> null
                                 }
-                                if (validationError == null) {
+                                if (validationError == null && age != null && weight != null && height != null) {
                                     onUpdateProfile(
                                         fullName.trim(),
                                         cleanUsername,
                                         normalizedPhone,
-                                        age!!,
+                                        age,
                                         gender,
-                                        weight!!,
-                                        height!!,
+                                        weight,
+                                        height,
                                         fitnessGoal,
                                         if (fitnessGoal == "Muscle Gain") targetMuscleGroup else null,
                                         activityLevel,

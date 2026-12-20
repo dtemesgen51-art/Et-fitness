@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -40,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -93,6 +97,7 @@ import java.net.URL
 
 private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
 private val ALLOWED_EMBED_HOSTS = setOf(
+    "ethiofitness.app",
     "www.youtube-nocookie.com",
     "youtube-nocookie.com",
     "www.youtube.com",
@@ -102,6 +107,23 @@ private val ALLOWED_EMBED_HOSTS = setOf(
     "img.youtube.com",
     "s.ytimg.com"
 )
+
+private class EthioPlayerBridge(
+    private val onReady: () -> Unit,
+    private val onError: (Int) -> Unit
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun notifyReady() {
+        mainHandler.post { onReady() }
+    }
+
+    @JavascriptInterface
+    fun notifyError(code: Int) {
+        mainHandler.post { onError(code) }
+    }
+}
 
 private object YouTubeThumbnailCache {
     private val cache = object : LruCache<String, Bitmap>(24) {}
@@ -175,13 +197,15 @@ fun YouTubeThumbnailImage(
 }
 
 /**
- * Displays all 11 curated workout videos arranged by category directly inside the main app
- * (Dashboard/Home), with instant in-app video playback on tap.
+ * Displays verified 3D animated and no-talking workout demonstrations arranged by category.
+ * Strictly hides video thumbnails and blocks playback unless [isUnlocked] is true.
  */
 @Composable
 fun HomeWorkoutVideoLibrarySection(
     onOpenAllWorkouts: () -> Unit,
-    strings: LocalizedStrings = EthioStrings.forLanguage(AppLanguage.EN)
+    strings: LocalizedStrings = EthioStrings.forLanguage(AppLanguage.EN),
+    isUnlocked: Boolean = false,
+    onLockedClick: () -> Unit = {}
 ) {
     val view = LocalView.current
     var selectedSection by remember { mutableStateOf<String?>(null) }
@@ -206,31 +230,35 @@ fun HomeWorkoutVideoLibrarySection(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.VideoLibrary,
+                    imageVector = if (isUnlocked) Icons.Rounded.VideoLibrary else Icons.Rounded.Lock,
                     contentDescription = strings.guidedVideosTitle,
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = if (isUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                 )
                 Column {
                     Text(
                         text = strings.guidedVideosTitle,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${displayedCourses.size} ${strings.guidedVideosSubtitle}",
+                        text = if (isUnlocked) {
+                            "${displayedCourses.size} verified 3D & quiet sessions"
+                        } else {
+                            "Members only • Verify payment to unlock"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isUnlocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary
                     )
                 }
             }
             TextButton(
                 onClick = {
                     EthioHaptics.tap(view)
-                    onOpenAllWorkouts()
+                    if (isUnlocked) onOpenAllWorkouts() else onLockedClick()
                 },
                 modifier = Modifier.testTag("home_videos_see_all_button")
             ) {
-                Text(strings.navWorkouts)
+                Text(if (isUnlocked) strings.navWorkouts else "Unlock")
             }
         }
 
@@ -263,12 +291,12 @@ fun HomeWorkoutVideoLibrarySection(
                     label = { Text("${EthioStrings.videoSectionDisplay(section, strings)} ($count)") },
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("home_video_chip_${section.lowercase().take(10).replace(" ", "_")}")
+                        .testTag("home_video_chip_${section.lowercase().take(10).replace(" ", "_").replace(",", "")}")
                 )
             }
         }
 
-        // Horizontally scrollable video cards with real thumbnails
+        // Horizontally scrollable video cards (thumbnails strictly hidden when locked)
         LazyRow(
             contentPadding = PaddingValues(end = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -276,33 +304,45 @@ fun HomeWorkoutVideoLibrarySection(
             items(displayedCourses, key = { it.id }) { course ->
                 HomeVideoCard(
                     course = course,
+                    isUnlocked = isUnlocked,
                     onClick = {
                         EthioHaptics.tap(view)
-                        playingCourse = course
+                        if (isUnlocked) {
+                            playingCourse = course
+                        } else {
+                            onLockedClick()
+                        }
                     }
                 )
             }
         }
     }
 
-    playingCourse?.let { course ->
-        InAppWorkoutVideoPlayerModal(
-            course = course,
-            onDismiss = { playingCourse = null }
-        )
+    if (isUnlocked) {
+        playingCourse?.let { course ->
+            InAppWorkoutVideoPlayerModal(
+                course = course,
+                onDismiss = { playingCourse = null }
+            )
+        }
     }
 }
 
 @Composable
 private fun HomeVideoCard(
     course: VideoWorkoutCourse,
+    isUnlocked: Boolean,
     onClick: () -> Unit
 ) {
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        border = BorderStroke(
+            1.dp,
+            if (isUnlocked) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+        ),
         modifier = Modifier
             .width(236.dp)
             .testTag("home_video_card_${course.id}")
@@ -313,21 +353,77 @@ private fun HomeVideoCard(
                     .fillMaxWidth()
                     .height(132.dp)
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            ) {
-                YouTubeThumbnailImage(
-                    videoId = course.videoId,
-                    contentDescription = course.title,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0x22000000), Color(0x99000000))
-                            )
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF0A1612), Color(0xFF152C23))
                         )
-                )
+                    )
+            ) {
+                if (isUnlocked) {
+                    YouTubeThumbnailImage(
+                        videoId = course.videoId,
+                        contentDescription = course.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x22000000), Color(0x99000000))
+                                )
+                            )
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play ${course.title}",
+                                tint = Color(0xFF1F1300),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                } else {
+                    // Strictly hide thumbnails for unpaid/unverified users
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = "Locked workout video",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Members Only • Unlock",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFF6D37A),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color(0xCC0D1B15),
@@ -343,23 +439,8 @@ private fun HomeVideoCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play ${course.title}",
-                            tint = Color(0xFF1F1300),
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-                if (course.isShort) {
+
+                if (course.isShort && isUnlocked) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = Color(0xDDE53935),
@@ -389,13 +470,13 @@ private fun HomeVideoCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (course.channelName.isNotBlank()) {
-                        "${course.channelName} • ${course.durationLabel}"
+                    text = if (isUnlocked) {
+                        if (course.channelName.isNotBlank()) "${course.channelName} • ${course.durationLabel}" else course.durationLabel
                     } else {
-                        course.durationLabel
+                        "Preview locked • Tap to verify"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (isUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -435,7 +516,7 @@ fun InAppWorkoutVideoPlayerModal(
                     background-color: #000000;
                     overflow: hidden;
                   }
-                  iframe {
+                  #player, iframe {
                     border: 0;
                     width: 100%;
                     height: 100%;
@@ -444,13 +525,53 @@ fun InAppWorkoutVideoPlayerModal(
                 </style>
               </head>
               <body>
-                <iframe
-                  src="https://www.youtube-nocookie.com/embed/$safeVideoId?playsinline=1&rel=0&modestbranding=1&fs=1"
-                  title="EthioFitness Workout Video"
-                  referrerpolicy="strict-origin-when-cross-origin"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowfullscreen>
-                </iframe>
+                <div id="player"></div>
+                <script>
+                  var tag = document.createElement('script');
+                  tag.src = 'https://www.youtube.com/iframe_api';
+                  tag.onerror = function() {
+                    if (window.EthioPlayer && window.EthioPlayer.notifyError) {
+                      window.EthioPlayer.notifyError(-1);
+                    }
+                  };
+                  var firstScriptTag = document.getElementsByTagName('script')[0];
+                  firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+                  var player;
+                  function onYouTubeIframeAPIReady() {
+                    try {
+                      player = new YT.Player('player', {
+                        width: '100%',
+                        height: '100%',
+                        videoId: '$safeVideoId',
+                        host: 'https://www.youtube-nocookie.com',
+                        playerVars: {
+                          'playsinline': 1,
+                          'rel': 0,
+                          'modestbranding': 1,
+                          'fs': 1,
+                          'origin': 'https://ethiofitness.app'
+                        },
+                        events: {
+                          'onReady': function() {
+                            if (window.EthioPlayer && window.EthioPlayer.notifyReady) {
+                              window.EthioPlayer.notifyReady();
+                            }
+                          },
+                          'onError': function(e) {
+                            if (window.EthioPlayer && window.EthioPlayer.notifyError) {
+                              window.EthioPlayer.notifyError(e && e.data ? e.data : 150);
+                            }
+                          }
+                        }
+                      });
+                    } catch (err) {
+                      if (window.EthioPlayer && window.EthioPlayer.notifyError) {
+                        window.EthioPlayer.notifyError(-2);
+                      }
+                    }
+                  }
+                </script>
               </body>
             </html>
         """.trimIndent()
@@ -458,10 +579,13 @@ fun InAppWorkoutVideoPlayerModal(
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                destroy()
+            runCatching {
+                webViewRef?.apply {
+                    stopLoading()
+                    removeJavascriptInterface("EthioPlayer")
+                    loadUrl("about:blank")
+                    destroy()
+                }
             }
             webViewRef = null
         }
@@ -521,87 +645,103 @@ fun InAppWorkoutVideoPlayerModal(
                 ) {
                     AndroidView(
                         factory = { ctx ->
-                            WebView(ctx).apply {
-                                setBackgroundColor(android.graphics.Color.BLACK)
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    databaseEnabled = true
-                                    mediaPlaybackRequiresUserGesture = false
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                    allowFileAccess = false
-                                    allowContentAccess = false
-                                    javaScriptCanOpenWindowsAutomatically = false
-                                    setSupportMultipleWindows(false)
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    userAgentString = settings.userAgentString
-                                        ?.replace("; wv", "")
-                                        ?.trim()
-                                        .orEmpty()
-                                        .ifBlank { settings.userAgentString }
-                                }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
-                                        customFullscreenView = view
-                                        super.onShowCustomView(view, callback)
+                            try {
+                                WebView(ctx).apply {
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        mediaPlaybackRequiresUserGesture = false
+                                        loadWithOverviewMode = true
+                                        useWideViewPort = true
+                                        allowFileAccess = false
+                                        allowContentAccess = false
+                                        javaScriptCanOpenWindowsAutomatically = false
+                                        setSupportMultipleWindows(false)
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        val cleanedUa = userAgentString
+                                            ?.replace("; wv", "")
+                                            ?.trim()
+                                        if (!cleanedUa.isNullOrBlank()) {
+                                            userAgentString = cleanedUa
+                                        }
                                     }
+                                    addJavascriptInterface(
+                                        EthioPlayerBridge(
+                                            onReady = { isLoading = false },
+                                            onError = {
+                                                isLoading = false
+                                                hasLoadError = true
+                                            }
+                                        ),
+                                        "EthioPlayer"
+                                    )
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
+                                            customFullscreenView = view
+                                            super.onShowCustomView(view, callback)
+                                        }
 
-                                    override fun onHideCustomView() {
-                                        customFullscreenView = null
-                                        super.onHideCustomView()
+                                        override fun onHideCustomView() {
+                                            customFullscreenView = null
+                                            super.onHideCustomView()
+                                        }
                                     }
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        isLoading = false
-                                    }
-
-                                    override fun onReceivedError(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                        error: android.webkit.WebResourceError?
-                                    ) {
-                                        if (request?.isForMainFrame == true) {
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageFinished(view: WebView?, url: String?) {
                                             isLoading = false
-                                            hasLoadError = true
                                         }
-                                    }
 
-                                    override fun onReceivedHttpError(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                        errorResponse: android.webkit.WebResourceResponse?
-                                    ) {
-                                        val code = errorResponse?.statusCode ?: 200
-                                        if (request?.isForMainFrame == true && code >= 400) {
-                                            isLoading = false
-                                            hasLoadError = true
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: android.webkit.WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                isLoading = false
+                                                hasLoadError = true
+                                            }
                                         }
-                                    }
 
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val reqUri = request?.url ?: return true
-                                        val host = reqUri.host?.lowercase().orEmpty()
-                                        return if (reqUri.scheme == "https" && host in ALLOWED_EMBED_HOSTS) {
-                                            false
-                                        } else {
-                                            openSafeYoutubeExternal(context, course.youtubeUrl)
-                                            true
+                                        override fun onReceivedHttpError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            errorResponse: android.webkit.WebResourceResponse?
+                                        ) {
+                                            val code = errorResponse?.statusCode ?: 200
+                                            if (request?.isForMainFrame == true && code >= 400) {
+                                                isLoading = false
+                                                hasLoadError = true
+                                            }
+                                        }
+
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val reqUri = request?.url ?: return true
+                                            val host = reqUri.host?.lowercase().orEmpty()
+                                            return if (reqUri.scheme == "https" && host in ALLOWED_EMBED_HOSTS) {
+                                                false
+                                            } else {
+                                                openSafeYoutubeExternal(context, course.youtubeUrl)
+                                                true
+                                            }
                                         }
                                     }
+                                    loadDataWithBaseURL(
+                                        "https://ethiofitness.app",
+                                        iframeHtml,
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                    webViewRef = this
                                 }
-                                loadDataWithBaseURL(
-                                    "https://www.youtube-nocookie.com",
-                                    iframeHtml,
-                                    "text/html",
-                                    "UTF-8",
-                                    null
-                                )
-                                webViewRef = this
+                            } catch (_: Throwable) {
+                                isLoading = false
+                                hasLoadError = true
+                                android.view.View(ctx)
                             }
                         },
                         modifier = Modifier.fillMaxSize()
@@ -715,7 +855,7 @@ fun openSafeYoutubeExternal(context: Context, rawUrl: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         Toast.makeText(context, "Unable to open YouTube right now.", Toast.LENGTH_SHORT).show()
     }
 }

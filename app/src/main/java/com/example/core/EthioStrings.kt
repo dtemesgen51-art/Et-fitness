@@ -21,13 +21,20 @@ object LanguagePreferences {
     private const val KEY_LANGUAGE = "selected_language"
 
     fun loadLanguage(context: Context): AppLanguage {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.EN.code))
+        return try {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.EN.code))
+        } catch (_: Throwable) {
+            AppLanguage.EN
+        }
     }
 
     fun saveLanguage(context: Context, language: AppLanguage) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_LANGUAGE, language.code).commit()
+        try {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_LANGUAGE, language.code).commit()
+        } catch (_: Throwable) {
+        }
     }
 }
 
@@ -1398,17 +1405,25 @@ object EthioStrings {
     }
 
     fun videoSectionDisplay(rawSection: String, strings: LocalizedStrings): String = when (rawSection) {
-        "Weight Loss & Fat Burning" -> strings.goalWeightLoss
-        "Posture & Spinal Decompression" -> when (strings) {
-            amharic -> "አቋም እና ጀርባ"
-            oromoo -> "Dhaabbii fi Dugda"
-            else -> "Posture"
+        VideoCourseCatalog.SECTION_FULL_BODY_3D -> when (strings) {
+            amharic -> "ሙሉ ሰውነት 3D"
+            oromoo -> "Qaama Guutuu 3D"
+            else -> "Full Body 3D"
         }
-        "Targeted Muscle Building" -> strings.goalMuscleGain
-        "Healthy Weight & Muscle Gain" -> when (strings) {
-            amharic -> "ክብደት እና ጡንቻ"
-            oromoo -> "Ulfaatina & Maashaa"
-            else -> "Bulk & Strength"
+        VideoCourseCatalog.SECTION_UPPER_ARMS_3D -> when (strings) {
+            amharic -> "ደረት እና ክንድ 3D"
+            oromoo -> "Qoma & Harkaa 3D"
+            else -> "Chest & Arms"
+        }
+        VideoCourseCatalog.SECTION_ABS_LEGS_3D -> when (strings) {
+            amharic -> "ሆድ እና ላይኛው"
+            oromoo -> "Garaa & Ol'aanaa"
+            else -> "Abs & Upper"
+        }
+        VideoCourseCatalog.SECTION_CARDIO_STRETCH -> when (strings) {
+            amharic -> "ካርዲዮ እና መዘርጋት"
+            oromoo -> "Kaardiyoo & Diriiruu"
+            else -> "HIIT & Mobility"
         }
         else -> VideoCourseCatalog.shortLabelForSection(rawSection)
     }

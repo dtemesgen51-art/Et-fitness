@@ -169,7 +169,7 @@ fun TelebirrUpgradeModal(
         title = {
             Text(
                 text = when {
-                    showTelegramHandoffStep -> "Send Receipt to @Ethiofitnesset"
+                    showTelegramHandoffStep -> "Receipt Saved for Review"
                     showReceiptUploadStep -> strings.uploadReceiptTitle
                     else -> strings.comparePlansTitle
                 },
@@ -192,7 +192,7 @@ fun TelebirrUpgradeModal(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Verification Request Saved!",
+                                text = "Receipt Uploaded to Admin Dashboard",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -203,7 +203,7 @@ fun TelebirrUpgradeModal(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Your payment details are copied. Tap below to share your screenshot in Telegram or open @Ethiofitnesset directly.",
+                                text = "Your payment screenshot is now queued inside the Admin Dashboard for verification. Optionally share it to @Ethiofitnesset on Telegram for faster confirmation.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -580,6 +580,15 @@ fun TelebirrUpgradeModal(
                         }
                     }
 
+                    if (attachedReceipt == null && attachmentError == null) {
+                        Text(
+                            text = "Required: upload your Telebirr payment screenshot to enable submission. It is saved directly to the Admin Dashboard for review.",
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
                     if (attachmentError != null) {
                         Text(
                             text = attachmentError.orEmpty(),
@@ -644,7 +653,7 @@ fun TelebirrUpgradeModal(
                                 )
                             }
                         },
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && attachedReceipt != null,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary,
                             contentColor = Color(0xFF1F1300)

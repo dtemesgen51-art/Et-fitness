@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
+import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -15,20 +16,20 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val MODE_PREFS_NAME = "ethiofitness_app_check_mode"
 private const val KEY_INJECTED_DEBUG_TOKEN = "has_injected_debug_token"
-private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 @Volatile
 private var installedProviderTag: String? = null
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val appCtx = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appCtx).isEmpty()) {
+            FirebaseApp.initializeApp(appCtx)
         }
-
+        val app = FirebaseApp.getApps(appCtx).firstOrNull() ?: return
         val appCheck = FirebaseAppCheck.getInstance()
 
-        if (modePrefsHasInjectedToken(context) && !BuildConfig.DEBUG) {
+        if (modePrefsHasInjectedToken(appCtx) && !BuildConfig.DEBUG) {
             if (installedProviderTag != "debug:user_stored") {
                 appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
                 installedProviderTag = "debug:user_stored"
@@ -38,28 +39,29 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         }
 
         if (BuildConfig.DEBUG) {
-            val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)?.trim()
-            val modePrefs = context.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
+            val debugToken = try {
+                intent?.getStringExtra(DEBUG_TOKEN_EXTRA)?.trim()
+            } catch (_: Throwable) {
+                null
+            }
+            val modePrefs = appCtx.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
 
             if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                val debugPrefs = context.getSharedPreferences(
+                val persistenceKey = app.persistenceKey
+                val debugPrefs = appCtx.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
-                // Synchronous commit() ensures the secret is written before DebugAppCheckProviderFactory reads it.
                 debugPrefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
                 modePrefs.edit()
                     .putBoolean(KEY_INJECTED_DEBUG_TOKEN, true)
                     .commit()
-                Log.d(TAG, "App Check debug secret configured from Intent extra.")
 
                 if (installedProviderTag != "debug:$debugToken") {
                     appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
                     installedProviderTag = "debug:$debugToken"
-                    Log.d(TAG, "DebugAppCheckProviderFactory installed (intent token).")
                 }
                 return
             }
@@ -68,100 +70,100 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 if (installedProviderTag != "debug:stored") {
                     appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
                     installedProviderTag = "debug:stored"
-                    Log.d(TAG, "DebugAppCheckProviderFactory installed (previously injected token).")
                 }
                 return
             }
 
-            // Physical device running app-debug.apk directly (no emulator debug token injected):
-            // prefer real reCAPTCHA Enterprise attestation so Firebase AI does not reject a random debug UUID.
-            if (installRecaptchaIfConfigured(context, appCheck)) {
-                // Remove any stale auto-generated random debug secret from earlier runs.
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                context.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+            if (installRecaptchaIfConfigured(appCtx, appCheck)) {
+                val persistenceKey = app.persistenceKey
+                appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
                     .edit()
                     .remove(DEBUG_SECRET_KEY)
                     .commit()
-                Log.i(TAG, "No debug token injected; using RecaptchaAppCheckProviderFactory on device.")
             } else if (installedProviderTag != "debug:fallback") {
                 appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
                 installedProviderTag = "debug:fallback"
-                Log.w(TAG, "No debug token or reCAPTCHA site key found; falling back to DebugAppCheckProviderFactory.")
             }
         } else {
-            installRecaptchaIfConfigured(context, appCheck)
+            installRecaptchaIfConfigured(appCtx, appCheck)
         }
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+    } catch (t: Throwable) {
+        Log.e(TAG, "Failed to initialize Firebase App Check", t)
     }
 }
 
 private fun modePrefsHasInjectedToken(context: Context): Boolean {
-    return context.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
-        .getBoolean(KEY_INJECTED_DEBUG_TOKEN, false)
+    return try {
+        context.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_INJECTED_DEBUG_TOKEN, false)
+    } catch (_: Throwable) {
+        false
+    }
 }
 
 fun applyUserAppCheckDebugToken(context: Context, rawToken: String) {
     val cleanToken = rawToken.trim()
     if (cleanToken.isEmpty()) return
-    val appCtx = context.applicationContext
-    if (FirebaseApp.getApps(appCtx).isEmpty()) {
-        FirebaseApp.initializeApp(appCtx)
-    }
-    val persistenceKey = FirebaseApp.getInstance().persistenceKey
-    appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
-        .edit()
-        .putString(DEBUG_SECRET_KEY, cleanToken)
-        .commit()
-    appCtx.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean(KEY_INJECTED_DEBUG_TOKEN, true)
-        .commit()
     try {
+        val appCtx = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appCtx).isEmpty()) {
+            FirebaseApp.initializeApp(appCtx)
+        }
+        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+            .edit()
+            .putString(DEBUG_SECRET_KEY, cleanToken)
+            .commit()
+        appCtx.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_INJECTED_DEBUG_TOKEN, true)
+            .commit()
         val appCheck = FirebaseAppCheck.getInstance()
         appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
         installedProviderTag = "debug:$cleanToken"
-        Log.i(TAG, "User-supplied App Check debug token applied.")
-    } catch (e: Exception) {
-        Log.w(TAG, "Debug token saved; restart app to activate provider: ${e.message}")
+    } catch (t: Throwable) {
+        Log.w(TAG, "Debug token saved; restart app to activate provider: ${t.message}")
     }
 }
 
 fun clearUserAppCheckDebugToken(context: Context) {
-    val appCtx = context.applicationContext
-    if (FirebaseApp.getApps(appCtx).isEmpty()) {
-        FirebaseApp.initializeApp(appCtx)
+    try {
+        val appCtx = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appCtx).isEmpty()) {
+            FirebaseApp.initializeApp(appCtx)
+        }
+        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+            .edit()
+            .remove(DEBUG_SECRET_KEY)
+            .commit()
+        appCtx.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_INJECTED_DEBUG_TOKEN, false)
+            .commit()
+        installedProviderTag = null
+        configureAppCheck(appCtx, null)
+    } catch (t: Throwable) {
+        Log.w(TAG, "Could not clear App Check debug token: ${t.message}")
     }
-    val persistenceKey = FirebaseApp.getInstance().persistenceKey
-    appCtx.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
-        .edit()
-        .remove(DEBUG_SECRET_KEY)
-        .commit()
-    appCtx.getSharedPreferences(MODE_PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean(KEY_INJECTED_DEBUG_TOKEN, false)
-        .commit()
-    installedProviderTag = null
-    configureAppCheck(appCtx, null)
 }
 
 private fun installRecaptchaIfConfigured(context: Context, appCheck: FirebaseAppCheck): Boolean {
-    val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
-    if (resId == 0) {
-        Log.e(TAG, "recaptcha_site_key string resource not found in package.")
-        return false
+    return try {
+        val siteKey = context.getString(R.string.recaptcha_site_key)
+        if (siteKey.isBlank()) {
+            Log.e(TAG, "recaptcha_site_key resource string is blank.")
+            return false
+        }
+        if (installedProviderTag != "recaptcha:$siteKey") {
+            appCheck.installAppCheckProviderFactory(
+                RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+            )
+            installedProviderTag = "recaptcha:$siteKey"
+        }
+        true
+    } catch (t: Throwable) {
+        Log.w(TAG, "Recaptcha App Check unavailable on this device: ${t.message}")
+        false
     }
-    val siteKey = context.getString(resId)
-    if (siteKey.isBlank()) {
-        Log.e(TAG, "recaptcha_site_key resource string is blank.")
-        return false
-    }
-    if (installedProviderTag != "recaptcha:$siteKey") {
-        appCheck.installAppCheckProviderFactory(
-            RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-        )
-        installedProviderTag = "recaptcha:$siteKey"
-        Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-    }
-    return true
 }

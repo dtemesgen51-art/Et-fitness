@@ -78,7 +78,9 @@ class EthioFitnessViewModel(
     private val dateKey: String = EthioFitnessRules.todayDateKey()
     private val sevenDaysAgoKey: String = EthioFitnessRules.daysAgoDateKey(6)
 
-    private val _currentLanguage = MutableStateFlow(LanguagePreferences.loadLanguage(application))
+    private val _currentLanguage = MutableStateFlow(
+        runCatching { LanguagePreferences.loadLanguage(application) }.getOrDefault(AppLanguage.EN)
+    )
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
 
     private val _scannerState = MutableStateFlow<FoodScannerUiState>(FoodScannerUiState.Idle)
@@ -88,14 +90,16 @@ class EthioFitnessViewModel(
     val workoutGenState: StateFlow<WorkoutGenerationState> = _workoutGenState.asStateFlow()
 
     private val _dailyMealPlanState = MutableStateFlow<UiState<GeneratedDailyMealPlan>?>(
-        OfflineMealPlanCache.load(application, currentUserId)?.let { UiState.Success(it) }
+        runCatching { OfflineMealPlanCache.load(application, currentUserId)?.let { UiState.Success(it) } }.getOrNull()
     )
     val dailyMealPlanState: StateFlow<UiState<GeneratedDailyMealPlan>?> = _dailyMealPlanState.asStateFlow()
 
     private val _sportClipGuideState = MutableStateFlow<UiState<Pair<String, String>>?>(null)
     val sportClipGuideState: StateFlow<UiState<Pair<String, String>>?> = _sportClipGuideState.asStateFlow()
 
-    private val _alarms = MutableStateFlow(EthioAlarmScheduler.loadAlarms(application))
+    private val _alarms = MutableStateFlow(
+        runCatching { EthioAlarmScheduler.loadAlarms(application) }.getOrDefault(EthioAlarmScheduler.defaultAlarms())
+    )
     val alarms: StateFlow<List<EthioReminderAlarm>> = _alarms.asStateFlow()
 
     private val _isSavingProfile = MutableStateFlow(false)
@@ -146,7 +150,9 @@ class EthioFitnessViewModel(
     val smartMealIdeasState: StateFlow<UiState<String>?> = _smartMealIdeasState.asStateFlow()
 
     // On-device encrypted AI API Token & App Check Debug Token state
-    private val _aiTokenConfig = MutableStateFlow(ApiTokenManager.readConfig(application))
+    private val _aiTokenConfig = MutableStateFlow(
+        runCatching { ApiTokenManager.readConfig(application) }.getOrDefault(AiTokenConfig())
+    )
     val aiTokenConfig: StateFlow<AiTokenConfig> = _aiTokenConfig.asStateFlow()
 
     private val _showApiTokenModal = MutableStateFlow(false)

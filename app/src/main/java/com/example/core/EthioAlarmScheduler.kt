@@ -29,31 +29,36 @@ object EthioNotificationHelper {
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val reminderChannel = NotificationChannel(
-                CHANNEL_REMINDERS,
-                "Hydration, Workout & Meal Reminders",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Scheduled alarms to drink water, exercise, and take meals or medicine."
+            try {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    ?: return
+                val reminderChannel = NotificationChannel(
+                    CHANNEL_REMINDERS,
+                    "Hydration, Workout & Meal Reminders",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Scheduled alarms to drink water, exercise, and take meals or medicine."
+                }
+                val otpChannel = NotificationChannel(
+                    CHANNEL_SUBSCRIPTION_OTP,
+                    "Subscription & OTP Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts when your subscription OTP activation code is ready."
+                }
+                val renewalChannel = NotificationChannel(
+                    CHANNEL_SUBSCRIPTION_RENEWAL,
+                    "Subscription Renewal Reminders",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Daily reminders when your EthioFitness subscription has 10 days or fewer remaining."
+                }
+                manager.createNotificationChannel(reminderChannel)
+                manager.createNotificationChannel(otpChannel)
+                manager.createNotificationChannel(renewalChannel)
+            } catch (_: Throwable) {
+                // Notification channel creation must never block or crash app startup.
             }
-            val otpChannel = NotificationChannel(
-                CHANNEL_SUBSCRIPTION_OTP,
-                "Subscription & OTP Alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Alerts when your subscription OTP activation code is ready."
-            }
-            val renewalChannel = NotificationChannel(
-                CHANNEL_SUBSCRIPTION_RENEWAL,
-                "Subscription Renewal Reminders",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Daily reminders when your EthioFitness subscription has 10 days or fewer remaining."
-            }
-            manager.createNotificationChannel(reminderChannel)
-            manager.createNotificationChannel(otpChannel)
-            manager.createNotificationChannel(renewalChannel)
         }
     }
 
@@ -207,7 +212,7 @@ object EthioNotificationHelper {
 
         try {
             NotificationManagerCompat.from(context).notify(RENEWAL_NOTIFICATION_ID, notification)
-        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
         }
     }
 }
@@ -312,49 +317,55 @@ object EthioAlarmScheduler {
     }
 
     fun scheduleDailyAlarm(context: Context, alarm: EthioReminderAlarm) {
-        EthioNotificationHelper.ensureChannels(context)
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, EthioAlarmReceiver::class.java).apply {
-            putExtra(EthioAlarmReceiver.EXTRA_ALARM_ID, alarm.id)
-            putExtra(EthioAlarmReceiver.EXTRA_ALARM_TITLE, alarm.title)
-            putExtra(EthioAlarmReceiver.EXTRA_ALARM_CATEGORY, alarm.category.wireValue)
-        }
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            alarm.id,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, alarm.hour)
-            set(Calendar.MINUTE, alarm.minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
+        try {
+            EthioNotificationHelper.ensureChannels(context)
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, EthioAlarmReceiver::class.java).apply {
+                putExtra(EthioAlarmReceiver.EXTRA_ALARM_ID, alarm.id)
+                putExtra(EthioAlarmReceiver.EXTRA_ALARM_TITLE, alarm.title)
+                putExtra(EthioAlarmReceiver.EXTRA_ALARM_CATEGORY, alarm.category.wireValue)
             }
-        }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                alarm.id,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            cal.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, alarm.hour)
+                set(Calendar.MINUTE, alarm.minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+
+            alarmManager.setInexactRepeating(
+                AlarmManager.RTC_WAKEUP,
+                cal.timeInMillis,
+                AlarmManager.INTERVAL_DAY,
+                pendingIntent
+            )
+        } catch (_: Throwable) {
+        }
     }
 
     fun cancelAlarm(context: Context, alarmId: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, EthioAlarmReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            alarmId,
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, EthioAlarmReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                alarmId,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -370,62 +381,68 @@ object EthioAlarmScheduler {
         planLabel: String,
         language: AppLanguage
     ) {
-        val appCtx = context.applicationContext
-        if (!isPaidActive || daysRemaining !in 1..EthioFitnessRules.RENEWAL_WARNING_DAYS) {
-            cancelSubscriptionRenewalReminder(appCtx)
-            return
-        }
-
-        EthioNotificationHelper.ensureChannels(appCtx)
-        val prefs = appCtx.getSharedPreferences(RENEWAL_PREFS, Context.MODE_PRIVATE)
-        val todayKey = EthioFitnessRules.todayDateKey()
-        if (prefs.getString(KEY_LAST_NOTIFIED_DATE, null) != todayKey) {
-            prefs.edit().putString(KEY_LAST_NOTIFIED_DATE, todayKey).apply()
-            EthioNotificationHelper.showRenewalReminderNotification(appCtx, daysRemaining, planLabel, language)
-        }
-
-        val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(appCtx, EthioAlarmReceiver::class.java).apply {
-            putExtra(EthioAlarmReceiver.EXTRA_IS_RENEWAL, true)
-            putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_DAYS_LEFT, daysRemaining)
-            putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_PLAN_LABEL, planLabel)
-            putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_LANG, language.code)
-        }
-        val pendingIntent = PendingIntent.getBroadcast(
-            appCtx,
-            RENEWAL_ALARM_REQUEST_CODE,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 9)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
+        try {
+            val appCtx = context.applicationContext ?: context
+            if (!isPaidActive || daysRemaining !in 1..EthioFitnessRules.RENEWAL_WARNING_DAYS) {
+                cancelSubscriptionRenewalReminder(appCtx)
+                return
             }
+
+            EthioNotificationHelper.ensureChannels(appCtx)
+            val prefs = appCtx.getSharedPreferences(RENEWAL_PREFS, Context.MODE_PRIVATE)
+            val todayKey = EthioFitnessRules.todayDateKey()
+            if (prefs.getString(KEY_LAST_NOTIFIED_DATE, null) != todayKey) {
+                prefs.edit().putString(KEY_LAST_NOTIFIED_DATE, todayKey).apply()
+                EthioNotificationHelper.showRenewalReminderNotification(appCtx, daysRemaining, planLabel, language)
+            }
+
+            val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(appCtx, EthioAlarmReceiver::class.java).apply {
+                putExtra(EthioAlarmReceiver.EXTRA_IS_RENEWAL, true)
+                putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_DAYS_LEFT, daysRemaining)
+                putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_PLAN_LABEL, planLabel)
+                putExtra(EthioAlarmReceiver.EXTRA_RENEWAL_LANG, language.code)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                appCtx,
+                RENEWAL_ALARM_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 9)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+            alarmManager.setInexactRepeating(
+                AlarmManager.RTC_WAKEUP,
+                cal.timeInMillis,
+                AlarmManager.INTERVAL_DAY,
+                pendingIntent
+            )
+        } catch (_: Throwable) {
         }
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            cal.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
     }
 
     fun cancelSubscriptionRenewalReminder(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, EthioAlarmReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            RENEWAL_ALARM_REQUEST_CODE,
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, EthioAlarmReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                RENEWAL_ALARM_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+            }
+        } catch (_: Throwable) {
         }
     }
 }

@@ -882,6 +882,14 @@ fun SponsorSubmissionModal(
                         Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
 
+                    if (receipt == null && errorMsg == null) {
+                        Text(
+                            text = "Required: upload your Telebirr payment screenshot (1,500 ETB/mo) to submit for Admin verification.",
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
                     Button(
                         onClick = {
                             val cleanWeb = websiteUrl.trim()
@@ -910,7 +918,7 @@ fun SponsorSubmissionModal(
                                 }
                             }
                         },
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && receipt != null,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary,
                             contentColor = Color(0xFF1F1300)

@@ -105,6 +105,7 @@ import com.example.model.UserProfile
 import com.example.ui.EthioFitnessViewModel
 import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
+import com.example.ui.components.BusinessProposalVaultModal
 import com.example.ui.components.MedicalConditionModal
 import com.example.ui.components.SponsorSubmissionModal
 import com.example.ui.components.TelebirrUpgradeModal
@@ -117,6 +118,7 @@ import com.example.ui.screens.SuperAdminDashboardScreen
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.EthioFitnessTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -130,14 +132,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Configure Firebase App Check, persistent Firestore offline cache & Notification Channels
-        configureAppCheck(this, intent)
-        EthioFirestoreProvider.getDatabase(this)
-        EthioNotificationHelper.ensureChannels(this)
+        // Initialize Firebase, App Check, persistent Firestore offline cache & channels safely
+        runCatching {
+            val appCtx = applicationContext ?: this
+            if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                FirebaseApp.initializeApp(appCtx)
+            }
+        }
+        runCatching { configureAppCheck(this, intent) }
+        runCatching { EthioFirestoreProvider.getDatabase(this) }
+        runCatching { EthioNotificationHelper.ensureChannels(this) }
+        runCatching { enableEdgeToEdge() }
 
-        enableEdgeToEdge()
         setContent {
-            var themeMode by remember { mutableStateOf(ThemePreferences.loadThemeMode(this)) }
+            var themeMode by remember {
+                mutableStateOf(
+                    runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
+                )
+            }
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 AppThemeMode.DARK -> true
@@ -149,7 +161,7 @@ class MainActivity : ComponentActivity() {
                     themeMode = themeMode,
                     onThemeModeSelected = { nextMode ->
                         themeMode = nextMode
-                        ThemePreferences.saveThemeMode(this, nextMode)
+                        runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
                     }
                 )
             }
@@ -159,7 +171,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        configureAppCheck(this, intent)
+        runCatching { configureAppCheck(this, intent) }
     }
 }
 
@@ -170,20 +182,68 @@ fun AppNavigation(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
+    val firebaseAuth = remember(context) {
+        runCatching {
+            val appCtx = context.applicationContext ?: context
+            if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                FirebaseApp.initializeApp(appCtx)
+            }
+            Firebase.auth
+        }.getOrNull()
+    }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var guestLanguage by remember { mutableStateOf(LanguagePreferences.loadLanguage(context)) }
+    var currentUser by remember { mutableStateOf(runCatching { firebaseAuth?.currentUser }.getOrNull()) }
+    var guestLanguage by remember {
+        mutableStateOf(runCatching { LanguagePreferences.loadLanguage(context) }.getOrDefault(AppLanguage.EN))
+    }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseAuth) {
+        val auth = firebaseAuth
+        if (auth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { nextAuth ->
+                currentUser = runCatching { nextAuth.currentUser }.getOrNull()
+            }
+            runCatching { auth.addAuthStateListener(listener) }
+            onDispose { runCatching { auth.removeAuthStateListener(listener) } }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
+    val app = context.applicationContext as? Application
+    if (firebaseAuth == null || app == null) {
+        val strings = EthioStrings.forLanguage(guestLanguage)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = strings.appName,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Unable to initialize secure services on this device. Please update Google Play Services and reopen the app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        return
+    }
+
     if (user == null) {
         val strings = EthioStrings.forLanguage(guestLanguage)
         AuthScreen(
@@ -191,16 +251,15 @@ fun AppNavigation(
             strings = strings,
             onLanguageSelected = { lang ->
                 guestLanguage = lang
-                LanguagePreferences.saveLanguage(context, lang)
+                runCatching { LanguagePreferences.saveLanguage(context, lang) }
             },
             onAuthSuccess = {
-                currentUser = Firebase.auth.currentUser
+                currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
             }
         )
     } else {
         val uid = user.uid
         key(uid) {
-            val app = context.applicationContext as Application
             val viewModel: EthioFitnessViewModel = viewModel(
                 key = uid,
                 factory = viewModelFactory {
@@ -222,13 +281,18 @@ fun AppNavigation(
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
                 onSignOut = {
-                    signOut(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        onSignOutComplete = {
-                            currentUser = null
-                        }
-                    )
+                    if (credentialManager != null) {
+                        signOut(
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            onSignOutComplete = {
+                                currentUser = null
+                            }
+                        )
+                    } else {
+                        runCatching { firebaseAuth.signOut() }
+                        currentUser = null
+                    }
                 }
             )
         }
@@ -428,6 +492,7 @@ private fun EthioFitnessMainShell(
 
     var showMedicalModal by remember { mutableStateOf(false) }
     var showSponsorModal by remember { mutableStateOf(false) }
+    var showProposalVaultModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
         viewModel.checkAndAutoExpireOnFeatureAccess()
@@ -672,7 +737,8 @@ private fun EthioFitnessMainShell(
                                 onNotifyMessage = { msg -> viewModel.showActionMessage(msg) },
                                 onUpdateWeight = { newKg -> viewModel.updateCurrentWeight(newKg) },
                                 approvedSponsors = approvedSponsorships,
-                                onOpenAdvertiseModal = { showSponsorModal = true }
+                                onOpenAdvertiseModal = { showSponsorModal = true },
+                                isVideosUnlocked = subscriptionInfo.canUseGymWorkouts || isSuperAdminAuthorized
                             )
                         }
                         composable(ROUTE_SCANNER) {
@@ -713,7 +779,8 @@ private fun EthioFitnessMainShell(
                                 onGenerateWorkout = { viewModel.generateDailyWorkout() },
                                 onToggleExercise = { exId, workout -> viewModel.toggleExercise(exId, workout) },
                                 onOpenUpgradeModal = { viewModel.openUpgradeModal(PlanTier.PREMIUM) },
-                                onNotifyMessage = { msg -> viewModel.showActionMessage(msg) }
+                                onNotifyMessage = { msg -> viewModel.showActionMessage(msg) },
+                                isVideosUnlocked = subscriptionInfo.canUseGymWorkouts || isSuperAdminAuthorized
                             )
                         }
                         composable(ROUTE_PROFILE) {
@@ -754,7 +821,8 @@ private fun EthioFitnessMainShell(
                                 aiTokenConfig = aiTokenConfig,
                                 onOpenApiTokenModal = { viewModel.openApiTokenModal() },
                                 approvedSponsors = approvedSponsorships,
-                                onOpenAdvertiseModal = { showSponsorModal = true }
+                                onOpenAdvertiseModal = { showSponsorModal = true },
+                                onOpenProposalVault = { showProposalVaultModal = true }
                             )
                         }
                         composable(ROUTE_SUPER_ADMIN) {
@@ -813,7 +881,8 @@ private fun EthioFitnessMainShell(
                                 },
                                 onDeleteSponsor = { id, name ->
                                     viewModel.adminDeleteSponsorship(id, name)
-                                }
+                                },
+                                onOpenProposalVault = { showProposalVaultModal = true }
                             )
                         }
                     }
@@ -922,6 +991,12 @@ private fun EthioFitnessMainShell(
                 )
             },
             onDismiss = { showSponsorModal = false }
+        )
+    }
+
+    if (showProposalVaultModal) {
+        BusinessProposalVaultModal(
+            onDismiss = { showProposalVaultModal = false }
         )
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalHospital
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -109,7 +110,8 @@ fun ProfileAndSubscriptionScreen(
     aiTokenConfig: AiTokenConfig = AiTokenConfig(),
     onOpenApiTokenModal: () -> Unit = {},
     approvedSponsors: List<Sponsorship> = emptyList(),
-    onOpenAdvertiseModal: () -> Unit = {}
+    onOpenAdvertiseModal: () -> Unit = {},
+    onOpenProposalVault: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
@@ -860,6 +862,45 @@ fun ProfileAndSubscriptionScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(strings.saveProfileChanges)
                             }
+                        }
+                    }
+                }
+            }
+
+            // Confidential Encrypted Business Proposal Vault
+            item {
+                Surface(
+                    onClick = onOpenProposalVault,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_proposal_vault_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Locked Business Proposal Vault",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Business Proposal Vault",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "AES-256 encrypted • Passcode required",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

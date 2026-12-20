@@ -21,12 +21,19 @@ object ThemePreferences {
     private const val KEY_THEME_MODE = "selected_theme_mode"
 
     fun loadThemeMode(context: Context): AppThemeMode {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return AppThemeMode.fromWire(prefs.getString(KEY_THEME_MODE, AppThemeMode.DARK.wireValue))
+        return try {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            AppThemeMode.fromWire(prefs.getString(KEY_THEME_MODE, AppThemeMode.DARK.wireValue))
+        } catch (_: Throwable) {
+            AppThemeMode.DARK
+        }
     }
 
     fun saveThemeMode(context: Context, mode: AppThemeMode) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_THEME_MODE, mode.wireValue).apply()
+        try {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_THEME_MODE, mode.wireValue).apply()
+        } catch (_: Throwable) {
+        }
     }
 }

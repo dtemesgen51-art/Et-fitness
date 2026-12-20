@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -135,7 +136,8 @@ fun SuperAdminDashboardScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onApproveSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
     onRejectSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
-    onDeleteSponsor: (id: String, businessName: String) -> Unit = { _, _ -> }
+    onDeleteSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
+    onOpenProposalVault: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Pending, 1=Reviewed, 2=Users, 3=Sponsors
     var searchQuery by remember { mutableStateOf("") }
@@ -295,6 +297,48 @@ fun SuperAdminDashboardScreen(
                         requests = allRequests,
                         sponsorships = allSponsors
                     )
+                }
+
+                // Confidential Encrypted Business Proposal Vault
+                item(key = "proposal_vault_shortcut") {
+                    Surface(
+                        onClick = onOpenProposalVault,
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_proposal_vault_button")
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Encrypted Business Proposal Vault",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Encrypted Business Proposal Vault",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "AES-256-GCM locked • Copy or export to Google Docs",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Last generated OTP Banner

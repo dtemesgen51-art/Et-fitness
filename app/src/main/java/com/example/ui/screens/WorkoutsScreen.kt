@@ -107,7 +107,8 @@ fun WorkoutsScreen(
     onGenerateWorkout: () -> Unit,
     onToggleExercise: (String, WorkoutLog) -> Unit,
     onOpenUpgradeModal: () -> Unit,
-    onNotifyMessage: (String) -> Unit
+    onNotifyMessage: (String) -> Unit,
+    isVideosUnlocked: Boolean = subscriptionInfo.canUseGymWorkouts
 ) {
     val view = LocalView.current
     val recentMeals = (recentMealsState as? UiState.Success)?.data ?: emptyList()
@@ -177,7 +178,7 @@ fun WorkoutsScreen(
                 }
             }
 
-            if (!subscriptionInfo.canUseGymWorkouts) {
+            if (!isVideosUnlocked) {
                 item {
                     val lockedDesc = when {
                         subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION ->
@@ -292,7 +293,9 @@ fun WorkoutsScreen(
                         selectedMuscle = profile.targetMuscleGroup,
                         sportClipGuideState = sportClipGuideState,
                         onSelectGoalAndMuscle = onSelectGoalAndMuscle,
-                        onGenerateSportClip = onGenerateSportClip
+                        onGenerateSportClip = onGenerateSportClip,
+                        isUnlocked = isVideosUnlocked,
+                        onLockedClick = onOpenUpgradeModal
                     )
                 }
 

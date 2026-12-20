@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,7 +82,9 @@ fun VideoTrainingCoursesSection(
     selectedMuscle: String?,
     sportClipGuideState: UiState<Pair<String, String>>?,
     onSelectGoalAndMuscle: (goal: String, muscle: String?) -> Unit,
-    onGenerateSportClip: (VideoWorkoutCourse) -> Unit
+    onGenerateSportClip: (VideoWorkoutCourse) -> Unit,
+    isUnlocked: Boolean = true,
+    onLockedClick: () -> Unit = {}
 ) {
     val view = LocalView.current
     var selectedSectionFilter by remember { mutableStateOf<String?>(null) }
@@ -143,18 +146,25 @@ fun VideoTrainingCoursesSection(
             VideoCourseCard(
                 strings = strings,
                 course = course,
+                isUnlocked = isUnlocked,
                 sportClipGuideState = sportClipGuideState,
-                onGenerateSportClip = { onGenerateSportClip(course) },
-                onWatchYoutube = { activeVideoCourse = course }
+                onGenerateSportClip = {
+                    if (isUnlocked) onGenerateSportClip(course) else onLockedClick()
+                },
+                onWatchYoutube = {
+                    if (isUnlocked) activeVideoCourse = course else onLockedClick()
+                }
             )
         }
     }
 
-    activeVideoCourse?.let { course ->
-        InAppWorkoutVideoPlayerModal(
-            course = course,
-            onDismiss = { activeVideoCourse = null }
-        )
+    if (isUnlocked) {
+        activeVideoCourse?.let { course ->
+            InAppWorkoutVideoPlayerModal(
+                course = course,
+                onDismiss = { activeVideoCourse = null }
+            )
+        }
     }
 }
 
@@ -162,6 +172,7 @@ fun VideoTrainingCoursesSection(
 private fun VideoCourseCard(
     strings: LocalizedStrings,
     course: VideoWorkoutCourse,
+    isUnlocked: Boolean,
     sportClipGuideState: UiState<Pair<String, String>>?,
     onGenerateSportClip: () -> Unit,
     onWatchYoutube: () -> Unit
@@ -200,7 +211,7 @@ private fun VideoCourseCard(
                 }
             }
 
-            // Real YouTube Thumbnail Preview — taps play right inside the app
+            // Strictly hide thumbnails unless paid & verified
             Surface(
                 onClick = onWatchYoutube,
                 shape = RoundedCornerShape(16.dp),
@@ -208,50 +219,76 @@ private fun VideoCourseCard(
                     .fillMaxWidth()
                     .height(172.dp)
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    YouTubeThumbnailImage(
-                        videoId = course.videoId,
-                        contentDescription = course.title,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x22000000), Color(0x99000000))
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(Color(0xFF0A1612), Color(0xFF152C23))))
+                ) {
+                    if (isUnlocked) {
+                        YouTubeThumbnailImage(
+                            videoId = course.videoId,
+                            contentDescription = course.title,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x22000000), Color(0x99000000))
+                                    )
                                 )
-                            )
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(54.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Play ${course.title}",
-                                tint = Color(0xFF1F1300),
-                                modifier = Modifier.size(32.dp)
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(54.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play ${course.title}",
+                                    tint = Color(0xFF1F1300),
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            color = Color(0xCC0D1B15),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = if (course.is3DGuided) "3D / No-Talk • Tap to play" else "Tap to play in app",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
-                    }
-                    Surface(
-                        color = Color(0xCC0D1B15),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            text = if (course.isShort) "YouTube Short • Tap to play" else "Tap to play in app",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Locked video",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Members Only • Verify to Unlock",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFF6D37A),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

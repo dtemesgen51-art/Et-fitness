@@ -95,7 +95,8 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ): Job? {
-    if (Firebase.auth.currentUser != null) {
+    val hasUser = try { Firebase.auth.currentUser != null } catch (_: Throwable) { false }
+    if (hasUser) {
         onAuthSuccess()
         return null
     }
@@ -210,19 +211,26 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(Unit) {
-        autoSignInJob = attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+    LaunchedEffect(credentialManager) {
+        val cm = credentialManager ?: return@LaunchedEffect
+        autoSignInJob = try {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = cm,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     Column(
@@ -355,10 +363,15 @@ fun AuthScreen(
                         autoSignInJob?.cancel()
                         autoSignInJob = null
                         errorMessage = null
+                        val cm = credentialManager
+                        if (cm == null) {
+                            errorMessage = "Google Sign-In is unavailable on this device. Please update Google Play Services and try again."
+                            return@Button
+                        }
                         isLoading = true
                         onGoogleSignInClicked(
                             context = context,
-                            credentialManager = credentialManager,
+                            credentialManager = cm,
                             onAuthSuccess = {
                                 isLoading = false
                                 onAuthSuccess()

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import com.example.R
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
@@ -22,9 +23,29 @@ object EthioFirestoreProvider {
         configuredDb?.let { return it }
         synchronized(lock) {
             configuredDb?.let { return it }
-            val appCtx = context.applicationContext
-            val databaseId = appCtx.getString(R.string.firestore_database_id)
-            val db = FirebaseFirestore.getInstance(databaseId)
+            val appCtx = context.applicationContext ?: context
+            try {
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "FirebaseApp init skipped or failed: ${t.message}")
+            }
+            val databaseId = try {
+                appCtx.getString(R.string.firestore_database_id)
+            } catch (_: Throwable) {
+                ""
+            }
+            val db = try {
+                if (databaseId.isNotBlank()) {
+                    FirebaseFirestore.getInstance(databaseId)
+                } else {
+                    FirebaseFirestore.getInstance()
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Named Firestore init failed for $databaseId; falling back to default.", t)
+                FirebaseFirestore.getInstance()
+            }
             try {
                 val settings = FirebaseFirestoreSettings.Builder()
                     .setLocalCacheSettings(
@@ -35,8 +56,8 @@ object EthioFirestoreProvider {
                     .build()
                 db.firestoreSettings = settings
                 Log.i(TAG, "Firestore persistent offline cache enabled (100 MB) for $databaseId")
-            } catch (e: IllegalStateException) {
-                Log.w(TAG, "Firestore settings already initialized; keeping existing cache config.", e)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Firestore settings already initialized or unavailable; keeping default cache.", t)
             }
             configuredDb = db
             return db

@@ -45,10 +45,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -146,7 +149,13 @@ fun ProfileAndSubscriptionScreen(
     val genderOptions = listOf("Male", "Female")
     val goalOptions = EthioFitnessRules.GOAL_OPTIONS
     val activityOptions = listOf("Sedentary", "Lightly Active", "Moderately Active", "Very Active")
-    val keystoreActive = remember(context) { SecurityEncryptionHelper.isKeystoreEncryptionActive(context) }
+    var keystoreActive by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        val appCtx = context.applicationContext ?: context
+        keystoreActive = withContext(Dispatchers.IO) {
+            runCatching { SecurityEncryptionHelper.isKeystoreEncryptionActive(appCtx) }.getOrDefault(false)
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),

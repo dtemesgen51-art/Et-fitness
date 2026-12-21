@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,9 @@ import com.example.ui.WorkoutGenerationState
 import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.BusinessProposalVaultModal
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val LOCAL_GUEST_PREFS = "ethiofitness_local_guest"
 
@@ -187,25 +190,29 @@ fun LocalGuestAppShell(
         mutableStateOf(loadLocalGuestProfile(context, currentLanguage))
     }
     var localMeals by remember { mutableStateOf<List<MealLog>>(emptyList()) }
-    var alarms by remember {
-        mutableStateOf(
-            runCatching { EthioAlarmScheduler.loadAlarms(context) }
-                .getOrDefault(EthioAlarmScheduler.defaultAlarms())
-        )
-    }
+    var alarms by remember { mutableStateOf(EthioAlarmScheduler.defaultAlarms()) }
     var scannerState by remember { mutableStateOf<FoodScannerUiState>(FoodScannerUiState.Idle) }
-    var aiTokenConfig by remember {
-        mutableStateOf(runCatching { ApiTokenManager.readConfig(context) }.getOrDefault(com.example.core.AiTokenConfig()))
-    }
+    var aiTokenConfig by remember { mutableStateOf(com.example.core.AiTokenConfig()) }
     var showApiTokenModal by remember { mutableStateOf(false) }
     var isTestingApiToken by remember { mutableStateOf(false) }
     var apiTokenStatusMessage by remember { mutableStateOf<String?>(null) }
     var apiTokenStatusIsError by remember { mutableStateOf(false) }
     var showProposalVaultModal by remember { mutableStateOf(false) }
 
-    val aiService = remember(context) {
-        GeminiFoodAndWorkoutService(context.applicationContext)
+    // Load encrypted alarms and AI token config off the main thread so Frame 1 never blocks on AndroidKeyStore IPC.
+    LaunchedEffect(context) {
+        val appCtx = context.applicationContext ?: context
+        val (loadedAlarms, loadedTokenConfig) = withContext(Dispatchers.IO) {
+            val savedAlarms = runCatching { EthioAlarmScheduler.loadAlarms(appCtx) }
+                .getOrDefault(EthioAlarmScheduler.defaultAlarms())
+            val savedConfig = runCatching { ApiTokenManager.readConfig(appCtx) }
+                .getOrDefault(com.example.core.AiTokenConfig())
+            savedAlarms to savedConfig
+        }
+        alarms = loadedAlarms
+        aiTokenConfig = loadedTokenConfig
     }
+
     val freeSubscriptionInfo = remember(profile) {
         runCatching { EthioFitnessRules.resolveEffectiveSubscription(profile, null) }
             .getOrElse { EthioFitnessRules.resolveEffectiveSubscription(null, null) }
@@ -494,7 +501,8 @@ fun LocalGuestAppShell(
                                     scope.launch {
                                         scannerState = FoodScannerUiState.Analyzing(bitmap)
                                         try {
-                                            val result = aiService.analyzeMealImage(bitmap, profile, currentLanguage, hint)
+                                            val result = GeminiFoodAndWorkoutService(context.applicationContext)
+                                                .analyzeMealImage(bitmap, profile, currentLanguage, hint)
                                             scannerState = FoodScannerUiState.ResultReady(bitmap, result)
                                         } catch (e: Exception) {
                                             scannerState = FoodScannerUiState.Error(

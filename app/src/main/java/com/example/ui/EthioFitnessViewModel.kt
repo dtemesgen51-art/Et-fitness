@@ -37,9 +37,11 @@ import com.example.model.WorkoutLog
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -95,9 +97,7 @@ class EthioFitnessViewModel(
     private val _sportClipGuideState = MutableStateFlow<UiState<Pair<String, String>>?>(null)
     val sportClipGuideState: StateFlow<UiState<Pair<String, String>>?> = _sportClipGuideState.asStateFlow()
 
-    private val _alarms = MutableStateFlow(
-        runCatching { EthioAlarmScheduler.loadAlarms(application) }.getOrDefault(EthioAlarmScheduler.defaultAlarms())
-    )
+    private val _alarms = MutableStateFlow(EthioAlarmScheduler.defaultAlarms())
     val alarms: StateFlow<List<EthioReminderAlarm>> = _alarms.asStateFlow()
 
     private val _isSavingProfile = MutableStateFlow(false)
@@ -147,10 +147,8 @@ class EthioFitnessViewModel(
     private val _smartMealIdeasState = MutableStateFlow<UiState<String>?>(null)
     val smartMealIdeasState: StateFlow<UiState<String>?> = _smartMealIdeasState.asStateFlow()
 
-    // On-device encrypted AI API Token & App Check Debug Token state
-    private val _aiTokenConfig = MutableStateFlow(
-        runCatching { ApiTokenManager.readConfig(application) }.getOrDefault(AiTokenConfig())
-    )
+    // On-device encrypted AI API Token & App Check Debug Token state (loaded asynchronously on IO)
+    private val _aiTokenConfig = MutableStateFlow(AiTokenConfig())
     val aiTokenConfig: StateFlow<AiTokenConfig> = _aiTokenConfig.asStateFlow()
 
     private val _showApiTokenModal = MutableStateFlow(false)
@@ -311,6 +309,19 @@ class EthioFitnessViewModel(
     )
 
     init {
+        viewModelScope.launch(vmExceptionHandler) {
+            val appCtx = getApplication<Application>().applicationContext ?: getApplication()
+            val (savedAlarms, savedConfig) = withContext(Dispatchers.IO) {
+                val a = runCatching { EthioAlarmScheduler.loadAlarms(appCtx) }
+                    .getOrDefault(EthioAlarmScheduler.defaultAlarms())
+                val c = runCatching { ApiTokenManager.readConfig(appCtx) }
+                    .getOrDefault(AiTokenConfig())
+                a to c
+            }
+            _alarms.value = savedAlarms
+            _aiTokenConfig.value = savedConfig
+        }
+
         viewModelScope.launch(vmExceptionHandler) {
             _isCheckingAdminAccess.value = true
             _isSuperAdminAuthorized.value = try {

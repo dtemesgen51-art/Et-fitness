@@ -109,7 +109,6 @@ import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
 import com.example.ui.components.BusinessProposalVaultModal
 import com.example.ui.components.MedicalConditionModal
-import com.example.ui.components.SafeModeRecoveryScreen
 import com.example.ui.components.SponsorSubmissionModal
 import com.example.ui.components.TelebirrUpgradeModal
 import com.example.ui.components.TrainerChatModal
@@ -131,134 +130,41 @@ const val ROUTE_SUPER_ADMIN = "super_admin"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        val enterSafeMode = CrashRecoveryManager.shouldEnterSafeMode(this, intent)
-        CrashRecoveryManager.setInSafeMode(enterSafeMode)
-        // Drop potentially corrupted savedInstanceState when recovering from a startup crash.
-        super.onCreate(if (enterSafeMode) null else savedInstanceState)
+        super.onCreate(savedInstanceState)
 
-        // Ensure crash guard is active even if process was restored directly into MainActivity.
         runCatching { application?.let { CrashRecoveryManager.installGlobalHandler(it) } }
         runCatching { enableEdgeToEdge() }
 
-        try {
-            setContent {
-                var inSafeMode by remember { mutableStateOf(enterSafeMode) }
-                var startWithoutFirebase by remember { mutableStateOf(false) }
-                val crashReport = remember(inSafeMode) {
-                    if (inSafeMode) CrashRecoveryManager.getLastCrashReport(this) else null
-                }
-                var themeMode by remember {
-                    mutableStateOf(
-                        runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
-                    )
-                }
-                val systemDark = isSystemInDarkTheme()
-                val darkTheme = when (themeMode) {
-                    AppThemeMode.DARK -> true
-                    AppThemeMode.LIGHT -> false
-                    AppThemeMode.SYSTEM -> systemDark
-                }
+        setContent {
+            var themeMode by remember {
+                mutableStateOf(
+                    runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
+                )
+            }
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
 
-                // Reset consecutive crash counter and create notification channels off the main thread.
-                LaunchedEffect(inSafeMode) {
-                    CrashRecoveryManager.setInSafeMode(inSafeMode)
-                    if (!inSafeMode) {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { EthioNotificationHelper.ensureChannels(applicationContext) }
-                        }
-                        kotlinx.coroutines.delay(6_000L)
-                        CrashRecoveryManager.markLaunchHealthy(this@MainActivity)
-                    }
+            // Perform non-blocking house-keeping off the main thread after Frame 1.
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { CrashRecoveryManager.clearLegacyCrashState(applicationContext) }
+                    runCatching { EthioNotificationHelper.ensureChannels(applicationContext) }
                 }
+            }
 
-                if (inSafeMode) {
-                    // Use a minimal system-font MaterialTheme so Safe Mode always renders even if custom fonts/themes fail.
-                    MaterialTheme(
-                        colorScheme = androidx.compose.material3.darkColorScheme(
-                            primary = Color(0xFF10B981),
-                            onPrimary = Color(0xFF022C22),
-                            secondary = Color(0xFFF59E0B),
-                            onSecondary = Color(0xFF1F1300),
-                            background = Color(0xFF0A0F0D),
-                            surface = Color(0xFF111A16),
-                            surfaceVariant = Color(0xFF1B2722),
-                            onSurface = Color(0xFFF1F5F3),
-                            onSurfaceVariant = Color(0xFF9CA3AF)
-                        )
-                    ) {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = MaterialTheme.colorScheme.background
-                        ) {
-                            SafeModeRecoveryScreen(
-                                report = crashReport,
-                                onRetryOpenApp = {
-                                    CrashRecoveryManager.clearCrashState(this@MainActivity)
-                                    startWithoutFirebase = false
-                                    inSafeMode = false
-                                },
-                                onResetCacheAndRetry = {
-                                    CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
-                                    startWithoutFirebase = false
-                                    inSafeMode = false
-                                },
-                                onContinueWithoutFirebase = {
-                                    CrashRecoveryManager.clearCrashState(this@MainActivity)
-                                    startWithoutFirebase = true
-                                    inSafeMode = false
-                                }
-                            )
-                        }
+            EthioFitnessTheme(darkTheme = darkTheme) {
+                AppNavigation(
+                    themeMode = themeMode,
+                    onThemeModeSelected = { nextMode ->
+                        themeMode = nextMode
+                        runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
                     }
-                } else {
-                    EthioFitnessTheme(darkTheme = darkTheme) {
-                        AppNavigation(
-                            themeMode = themeMode,
-                            onThemeModeSelected = { nextMode ->
-                                themeMode = nextMode
-                                runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
-                            },
-                            initialNoFirebaseMode = startWithoutFirebase
-                        )
-                    }
-                }
+                )
             }
-        } catch (t: Throwable) {
-            CrashRecoveryManager.recordException(this, Thread.currentThread().name, true, t)
-            showPlainNativeFallback(t)
-        }
-    }
-
-    private fun showPlainNativeFallback(error: Throwable) {
-        try {
-            val pad = (24 * resources.displayMetrics.density).toInt()
-            val root = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(pad, pad * 2, pad, pad)
-                setBackgroundColor(android.graphics.Color.parseColor("#0A0F0D"))
-            }
-            val title = android.widget.TextView(this).apply {
-                text = "EthioFitness Recovery"
-                textSize = 22f
-                setTextColor(android.graphics.Color.WHITE)
-            }
-            val detail = android.widget.TextView(this).apply {
-                text = "\nA startup error occurred on this device:\n${error::class.java.simpleName}: ${error.message.orEmpty()}"
-                textSize = 14f
-                setTextColor(android.graphics.Color.LTGRAY)
-            }
-            val btn = android.widget.Button(this).apply {
-                text = "Reset Cache & Restart"
-                setOnClickListener {
-                    CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
-                    recreate()
-                }
-            }
-            root.addView(title)
-            root.addView(detail)
-            root.addView(btn)
-            setContentView(android.widget.ScrollView(this).apply { addView(root) })
-        } catch (_: Throwable) {
         }
     }
 
@@ -282,7 +188,6 @@ fun AppNavigation(
     var forcedAuthScreen by remember { mutableStateOf(false) }
     var retryConnectToken by remember { mutableIntStateOf(0) }
 
-    val firebaseStatus by FirebaseConnectionManager.status.collectAsStateWithLifecycle()
     var firebaseAuth by remember { mutableStateOf<FirebaseAuth?>(null) }
     var isConnectingFirebase by remember(retryConnectToken, useLocalNoFirebaseMode) {
         mutableStateOf(!useLocalNoFirebaseMode)
@@ -291,7 +196,7 @@ fun AppNavigation(
         mutableStateOf<String?>(null)
     }
 
-    // Initialize Firebase completely off the main thread with a 5-second timeout
+    // Initialize Firebase completely off the main thread with a 4-second timeout
     // so Frame 1 renders immediately and slow/missing Play Services can never crash or ANR startup.
     LaunchedEffect(context, retryConnectToken, useLocalNoFirebaseMode) {
         if (useLocalNoFirebaseMode) {
@@ -302,7 +207,7 @@ fun AppNavigation(
         isConnectingFirebase = true
         firebaseInitFailedReason = null
         val appCtx = context.applicationContext ?: context
-        val authResult = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+        val authResult = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 if (FirebaseConnectionManager.ensureConnected(appCtx)) {
                     FirebaseConnectionManager.getAuthOrNull(appCtx)
@@ -342,7 +247,7 @@ fun AppNavigation(
     val user = currentUser
     val app = context.applicationContext as? Application
     val unavailableReason = firebaseInitFailedReason
-        ?: (firebaseStatus as? FirebaseConnectionStatus.Unavailable)?.reason
+        ?: (FirebaseConnectionManager.status.value as? FirebaseConnectionStatus.Unavailable)?.reason
 
     val requestFirebaseSignIn: () -> Unit = {
         FirebaseConnectionManager.resetAndRetry(context)
@@ -404,23 +309,17 @@ fun AppNavigation(
             }
             val repository = repositoryResult.getOrNull()
             if (repository == null) {
-                val repoErr = repositoryResult.exceptionOrNull()
-                if (repoErr != null) {
-                    CrashRecoveryManager.recordException(context, Thread.currentThread().name, true, repoErr)
-                }
-                SafeModeRecoveryScreen(
-                    report = CrashRecoveryManager.getLastCrashReport(context),
-                    onRetryOpenApp = {
-                        CrashRecoveryManager.clearCrashState(context)
-                        FirebaseConnectionManager.resetAndRetry(context)
-                        retryConnectToken += 1
-                        currentUser = runCatching { activeAuth?.currentUser }.getOrNull()
+                LocalGuestAppShell(
+                    firebaseUnavailableReason = repositoryResult.exceptionOrNull()?.localizedMessage
+                        ?: "Firestore could not initialize on this device.",
+                    themeMode = themeMode,
+                    onThemeModeSelected = onThemeModeSelected,
+                    currentLanguage = guestLanguage,
+                    onLanguageSelected = { lang ->
+                        guestLanguage = lang
+                        runCatching { LanguagePreferences.saveLanguage(context, lang) }
                     },
-                    onResetCacheAndRetry = {
-                        CrashRecoveryManager.clearNonAuthLocalCaches(context)
-                        currentUser = null
-                    },
-                    onContinueWithoutFirebase = enterLocalMode
+                    onRequestFirebaseSignIn = requestFirebaseSignIn
                 )
             } else {
                 val viewModel: EthioFitnessViewModel = viewModel(

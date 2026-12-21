@@ -39,9 +39,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -51,9 +53,10 @@ import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayLesson
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -144,7 +147,11 @@ fun DashboardScreen(
     onUpdateWeight: (Double) -> Unit = {},
     approvedSponsors: List<Sponsorship> = emptyList(),
     onOpenAdvertiseModal: () -> Unit = {},
-    isVideosUnlocked: Boolean = subscriptionInfo.canUseGymWorkouts
+    isVideosUnlocked: Boolean = subscriptionInfo.canUseGymWorkouts,
+    onOpenSecurityCenter: () -> Unit = {},
+    onOpenSmartwatch: () -> Unit = {},
+    liveHeartRateBpm: Int? = null,
+    syncStatusLabel: String = "AES-256 Vault"
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -333,10 +340,71 @@ fun DashboardScreen(
                 )
             }
 
+            // Quick Enterprise Actions Row: Security Vault, Smartwatch HR & Sync Pill
+            item(key = "home_enterprise_quick_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            EthioHaptics.tap(view)
+                            onOpenSecurityCenter()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("home_open_security_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Security, contentDescription = "Security Vault", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(syncStatusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            EthioHaptics.tap(view)
+                            onOpenSmartwatch()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("home_open_smartwatch_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Watch, contentDescription = "Smartwatch", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = liveHeartRateBpm?.let { "$it BPM" } ?: "Connect Watch",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // Sleek 3-Row Expandable Home Menu (all collapsed by default to eliminate long scrolling)
             item(key = "home_accordion_progress") {
                 HomeAccordionRow(
-                    icon = Icons.Rounded.ShowChart,
+                    icon = Icons.AutoMirrored.Rounded.ShowChart,
                     title = "Progress & Activity",
                     subtitle = "7-day trend • Log weight & activity",
                     expanded = expandProgressSection,
@@ -624,8 +692,28 @@ fun DashboardScreen(
                                         }
                                     }
                                 } else {
+                                    var mealTypeFilter by remember { mutableStateOf("All") }
+                                    val filterTypes = listOf("All", "Breakfast", "Lunch", "Dinner", "Snack")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        filterTypes.forEach { ft ->
+                                            FilterChip(
+                                                selected = mealTypeFilter == ft,
+                                                onClick = { mealTypeFilter = ft },
+                                                label = { Text(ft) },
+                                                modifier = Modifier.height(48.dp)
+                                            )
+                                        }
+                                    }
+                                    val visibleMeals = if (mealTypeFilter == "All") {
+                                        todayMeals
+                                    } else {
+                                        todayMeals.filter { it.mealType.equals(mealTypeFilter, ignoreCase = true) }
+                                    }
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        todayMeals.forEachIndexed { idx, meal ->
+                                        visibleMeals.forEachIndexed { idx, meal ->
                                             val safeMealKey = meal.id.ifBlank { "${meal.foodName}_${meal.createdAt?.nanoseconds ?: idx}_$idx" }
                                             androidx.compose.runtime.key(safeMealKey) {
                                                 MealLogCard(

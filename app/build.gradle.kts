@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.google.services)
 }
 
 android {
@@ -64,7 +63,6 @@ android {
                 "META-INF/AL2.0",
                 "META-INF/LGPL2.1",
                 "google/**/*.proto",
-                "firebase/**/*.proto",
                 "DebugProbesKt.bin",
                 "kotlin-tooling-metadata.json"
             )
@@ -90,17 +88,8 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
-
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.firestore)
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.ai)
-    implementation(libs.firebase.appcheck.recaptcha)
-    implementation(libs.firebase.appcheck.debug)
-
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services)
-    implementation(libs.googleid)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
     // debugImplementation(libs.androidx.ui.tooling) // Unused - saves APK size

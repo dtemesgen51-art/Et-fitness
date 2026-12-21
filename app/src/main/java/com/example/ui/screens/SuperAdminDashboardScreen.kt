@@ -80,6 +80,14 @@ import com.example.ui.components.AdminUserDirectoryCard
 import com.example.ui.components.ApproveTransactionDialog
 import com.example.ui.components.ReceiptFullScreenDialog
 import com.example.ui.components.RejectTransactionDialog
+import com.example.core.AuditLogEntry
+import com.example.core.RbacRole
+import com.example.core.SyncConfig
+import com.example.core.SystemHealthSnapshot
+import com.example.core.TeamMember
+import com.example.ui.components.AdminAuditLogPanel
+import com.example.ui.components.AdminRbacTeamPanel
+import com.example.ui.components.AdminSystemHealthPanel
 import com.example.ui.components.SuperAdminHeroHeader
 import com.example.ui.components.TelebirrTransactionCard
 
@@ -137,7 +145,20 @@ fun SuperAdminDashboardScreen(
     onApproveSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
     onRejectSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
     onDeleteSponsor: (id: String, businessName: String) -> Unit = { _, _ -> },
-    onOpenProposalVault: () -> Unit = {}
+    onOpenProposalVault: () -> Unit = {},
+    systemHealth: SystemHealthSnapshot? = null,
+    syncConfig: SyncConfig = SyncConfig(),
+    activeRole: RbacRole = RbacRole.OWNER,
+    teamMembers: List<TeamMember> = emptyList(),
+    auditLogs: List<AuditLogEntry> = emptyList(),
+    onRefreshHealth: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onOpenSecurityCenter: () -> Unit = {},
+    onSelectActiveRole: (RbacRole) -> Unit = {},
+    onAddTeamMember: (String, String, RbacRole) -> Unit = { _, _, _ -> },
+    onUpdateTeamMemberRole: (String, RbacRole) -> Unit = { _, _ -> },
+    onRemoveTeamMember: (String) -> Unit = {},
+    onExportAuditCsv: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Pending, 1=Reviewed, 2=Users, 3=Sponsors
     var searchQuery by remember { mutableStateOf("") }
@@ -296,6 +317,41 @@ fun SuperAdminDashboardScreen(
                         strings = strings,
                         requests = allRequests,
                         sponsorships = allSponsors
+                    )
+                }
+
+                // Real-Time System Health & Sync Monitoring Dashboard
+                if (systemHealth != null) {
+                    item(key = "system_health_panel") {
+                        AdminSystemHealthPanel(
+                            health = systemHealth,
+                            syncConfig = syncConfig,
+                            onRefreshHealth = onRefreshHealth,
+                            onSyncNow = onSyncNow,
+                            onOpenSecurityCenter = onOpenSecurityCenter
+                        )
+                    }
+                }
+
+                // RBAC Team Collaboration Panel
+                item(key = "rbac_team_panel") {
+                    AdminRbacTeamPanel(
+                        activeRole = activeRole,
+                        teamMembers = teamMembers,
+                        onSelectActiveRole = onSelectActiveRole,
+                        onAddMember = onAddTeamMember,
+                        onUpdateRole = onUpdateTeamMemberRole,
+                        onRemoveMember = onRemoveTeamMember
+                    )
+                }
+
+                // Filterable Security & Activity Audit Logs
+                item(key = "audit_logs_panel") {
+                    AdminAuditLogPanel(
+                        logs = auditLogs,
+                        searchQuery = searchQuery,
+                        canView = activeRole.canViewAuditLogs,
+                        onExportAuditCsv = onExportAuditCsv
                     )
                 }
 

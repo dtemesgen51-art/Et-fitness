@@ -67,10 +67,8 @@ data class AiTokenConfig(
 
     val activeEngineLabel: String
         get() = when {
-            hasCustomKey && preferCustomKey -> "${activeProvider.displayName} API Key"
-            hasCustomKey && !preferCustomKey -> "Firebase AI + ${activeProvider.displayName} Backup"
-            hasDebugToken -> "App Check Debug Token"
-            else -> "Firebase AI (Default)"
+            hasCustomKey -> "${activeProvider.displayName} API Key"
+            else -> "Add AI API Key"
         }
 }
 
@@ -227,12 +225,10 @@ object ApiTokenManager {
     fun saveAppCheckDebugToken(context: Context, rawToken: String) {
         val cleanToken = sanitizeApiKey(rawToken)
         SecurityEncryptionHelper.saveEncryptedString(context, KEY_APP_CHECK_DEBUG_TOKEN, cleanToken)
-        applyUserAppCheckDebugToken(context, cleanToken)
     }
 
     fun clearAppCheckDebugToken(context: Context) {
         SecurityEncryptionHelper.removeEncryptedString(context, KEY_APP_CHECK_DEBUG_TOKEN)
-        clearUserAppCheckDebugToken(context)
     }
 
     fun maskSecret(secret: String): String {
@@ -308,7 +304,7 @@ object ApiTokenManager {
 
         val sb = StringBuilder()
         sb.appendLine("Vault storage: ${if (vaultOk) "OK (encrypted read/write verified)" else "ERROR"}")
-        sb.appendLine("Mode: ${if (preferCustom) "Use custom key first" else "Firebase AI + key backup"}")
+        sb.appendLine("Mode: Direct HTTPS API (${provider.displayName})")
 
         if (savedKey.isNullOrBlank()) {
             sb.append("Saved key: None. Paste your Gemini, ChatGPT, or Claude key above.")

@@ -9,9 +9,10 @@ enum class AppThemeMode(val wireValue: String, val label: String) {
 
     companion object {
         fun fromWire(raw: String?): AppThemeMode = when (raw?.lowercase()?.trim()) {
+            "dark" -> DARK
             "light" -> LIGHT
             "system" -> SYSTEM
-            else -> DARK
+            else -> SYSTEM
         }
     }
 }
@@ -23,9 +24,9 @@ object ThemePreferences {
     fun loadThemeMode(context: Context): AppThemeMode {
         return try {
             val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            AppThemeMode.fromWire(prefs.getString(KEY_THEME_MODE, AppThemeMode.DARK.wireValue))
+            AppThemeMode.fromWire(prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.wireValue))
         } catch (_: Throwable) {
-            AppThemeMode.DARK
+            AppThemeMode.SYSTEM
         }
     }
 

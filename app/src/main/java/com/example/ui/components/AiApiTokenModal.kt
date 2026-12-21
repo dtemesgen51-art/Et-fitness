@@ -364,12 +364,12 @@ fun AiApiTokenModal(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
-                                text = "Use key first (bypass App Check)",
+                                text = "Use key directly for AI",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "If off, key runs automatically as backup when Firebase AI fails.",
+                                text = "Connects straight to Gemini, ChatGPT, or Claude over HTTPS.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -503,7 +503,7 @@ fun AiApiTokenModal(
                 }
             } else {
                 Text(
-                    text = "Optional: paste a Firebase App Check Debug Token UUID registered in Firebase Console. This lets built-in Firebase AI work directly on test phones.",
+                    text = "Optional debug token field (Firebase is removed in this build). Use the API Key tab above for Gemini, ChatGPT, or Claude.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

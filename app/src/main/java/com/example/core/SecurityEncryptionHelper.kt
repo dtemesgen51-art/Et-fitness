@@ -11,7 +11,9 @@ import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 object SecurityEncryptionHelper {
@@ -44,6 +46,55 @@ object SecurityEncryptionHelper {
         val random = SecureRandom()
         val body = (1..6).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
         return "EF-$body"
+    }
+
+    fun sha256Hex(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Encrypts arbitrary JSON text into a portable passphrase-protected AES-256-GCM envelope
+     * suitable for uploading to Google Drive, OneDrive, Samsung Cloud, or custom HTTPS sync servers.
+     */
+    fun encryptBackup(plainJson: String, passphrase: String): String {
+        require(passphrase.length >= 8) { "Passphrase must be at least 8 characters." }
+        val iterations = 100_000
+        val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
+        val key = derivePassphraseKey(passphrase, salt, iterations)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val cipherBytes = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
+        val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
+        val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
+        val dataB64 = Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
+        return "efbk1:$iterations:$saltB64:$ivB64:$dataB64"
+    }
+
+    /**
+     * Decrypts a portable `efbk1:` AES-256-GCM backup envelope using the user's passphrase.
+     */
+    fun decryptBackup(envelope: String, passphrase: String): String {
+        val parts = envelope.trim().split(":")
+        require(parts.size == 5 && parts[0] == "efbk1") { "Invalid encrypted backup format." }
+        val iterations = parts[1].toIntOrNull()?.coerceIn(10_000, 500_000)
+            ?: throw IllegalArgumentException("Invalid backup key derivation settings.")
+        val salt = Base64.decode(parts[2], Base64.NO_WRAP)
+        val iv = Base64.decode(parts[3], Base64.NO_WRAP)
+        val cipherBytes = Base64.decode(parts[4], Base64.NO_WRAP)
+        val key = derivePassphraseKey(passphrase, salt, iterations)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+    }
+
+    private fun derivePassphraseKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val derived = factory.generateSecret(spec).encoded
+        spec.clearPassword()
+        return SecretKeySpec(derived, "AES")
     }
 
     fun isKeystoreEncryptionActive(context: Context? = null): Boolean {

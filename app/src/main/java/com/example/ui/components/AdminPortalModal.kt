@@ -638,8 +638,7 @@ private fun AdminAccessErrorCard(
             )
             Text(
                 text = if (isPermissionDenied) {
-                    "Cloud security allows full user access only to the verified admin Google account " +
-                        "(danitem077@gmail.com) or an account listed under /admins/{uid} in Firebase Console."
+                    "Admin access is protected by the owner passcode."
                 } else {
                     errorMessage
                 },

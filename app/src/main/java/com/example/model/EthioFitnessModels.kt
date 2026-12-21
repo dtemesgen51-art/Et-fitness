@@ -1,10 +1,27 @@
 package com.example.model
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+import java.util.Date
+
+/**
+ * Pure-Kotlin timestamp value object replacing Firebase Timestamp.
+ */
+data class AppTimestamp(
+    val seconds: Long = 0L,
+    val nanoseconds: Int = 0
+) {
+    fun toDate(): Date = Date(seconds * 1000L + nanoseconds / 1_000_000L)
+
+    companion object {
+        fun now(): AppTimestamp = fromMillis(System.currentTimeMillis())
+
+        fun fromMillis(millis: Long): AppTimestamp {
+            val sec = millis / 1000L
+            val nanos = ((millis % 1000L) * 1_000_000L).toInt()
+            return AppTimestamp(sec, nanos)
+        }
+    }
+}
 
 enum class PlanTier(val wireValue: String, val label: String) {
     FREE("free", "Free"),
@@ -89,9 +106,8 @@ data class EffectiveSubscriptionInfo(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class UserProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val fullName: String = "",
     val username: String = "",
@@ -115,9 +131,9 @@ data class UserProfile(
     val subscriptionStatus: String = "free",
     val requestedPlanTier: String? = null,
     val requestedBillingCycle: String? = null,
-    val subscriptionStartDate: Timestamp? = null,
-    val subscriptionEndDate: Timestamp? = null,
-    val lastVerificationRequestAt: Timestamp? = null,
+    val subscriptionStartDate: AppTimestamp? = null,
+    val subscriptionEndDate: AppTimestamp? = null,
+    val lastVerificationRequestAt: AppTimestamp? = null,
     val dailyScanCount: Int = 0,
     val dailyScanDateKey: String? = null,
     val dailyChatCount: Int = 0,
@@ -130,16 +146,15 @@ data class UserProfile(
     val pendingOtpPlanTier: String? = null,
     val pendingOtpBillingCycle: String? = null,
     val pendingOtpUsed: Boolean? = null,
-    val pendingOtpCreatedAt: Timestamp? = null,
+    val pendingOtpCreatedAt: AppTimestamp? = null,
     val redeemedOtpCode: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class MealLog(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val foodName: String = "",
     val portionSize: String = "",
@@ -157,8 +172,8 @@ data class MealLog(
     val dietaryAdvice: String = "",
     val dateKey: String = "",
     val mealType: String = "Lunch",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 data class FoodAnalysisResult(
@@ -238,9 +253,8 @@ data class VideoWorkoutCourse(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class WorkoutLog(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val dateKey: String = "",
     val routineTitle: String = "",
@@ -249,8 +263,8 @@ data class WorkoutLog(
     val completedExerciseIds: List<String> = emptyList(),
     val totalExercises: Int = 0,
     val completed: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     fun parsedExercises(): List<ExerciseItem> {
         return exercises.mapIndexed { index, map ->
@@ -267,9 +281,8 @@ data class WorkoutLog(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class VerificationRequest(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val fullName: String = "",
     val username: String = "",
@@ -285,14 +298,13 @@ data class VerificationRequest(
     val receiptSizeBytes: Long? = null,
     val receiptPreviewBase64: String? = null,
     val status: String = "pending_verification",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class Sponsorship(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val ownerUserId: String = "",
     val businessName: String = "",
     val headline: String = "",
@@ -308,8 +320,8 @@ data class Sponsorship(
     val receiptSizeBytes: Long? = null,
     val receiptPreviewBase64: String? = null,
     val status: String = "pending",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 data class TrainerChatMessage(

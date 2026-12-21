@@ -25,7 +25,9 @@ object EthioNotificationHelper {
     const val CHANNEL_REMINDERS = "ethiofitness_reminders"
     const val CHANNEL_SUBSCRIPTION_OTP = "ethiofitness_subscription_otp"
     const val CHANNEL_SUBSCRIPTION_RENEWAL = "ethiofitness_subscription_renewal"
+    const val CHANNEL_SYNC_ALERTS = "ethiofitness_sync_alerts"
     const val RENEWAL_NOTIFICATION_ID = 9500
+    const val SYNC_ERROR_NOTIFICATION_ID = 9600
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -53,9 +55,17 @@ object EthioNotificationHelper {
                 ).apply {
                     description = "Daily reminders when your EthioFitness subscription has 10 days or fewer remaining."
                 }
+                val syncAlertChannel = NotificationChannel(
+                    CHANNEL_SYNC_ALERTS,
+                    "Critical Sync & Security Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts for encrypted background sync errors and backup status."
+                }
                 manager.createNotificationChannel(reminderChannel)
                 manager.createNotificationChannel(otpChannel)
                 manager.createNotificationChannel(renewalChannel)
+                manager.createNotificationChannel(syncAlertChannel)
             } catch (_: Throwable) {
                 // Notification channel creation must never block or crash app startup.
             }
@@ -212,6 +222,37 @@ object EthioNotificationHelper {
 
         try {
             NotificationManagerCompat.from(context).notify(RENEWAL_NOTIFICATION_ID, notification)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun showSyncErrorNotification(context: Context, title: String, detail: String) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            SYNC_ERROR_NOTIFICATION_ID,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_SYNC_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_ethiofitness)
+            .setColor(0xFFD93025.toInt())
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(SYNC_ERROR_NOTIFICATION_ID, notification)
         } catch (_: Throwable) {
         }
     }

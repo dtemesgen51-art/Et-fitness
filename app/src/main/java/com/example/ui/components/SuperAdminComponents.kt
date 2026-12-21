@@ -742,14 +742,14 @@ fun AdminErrorBannerCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = if (isPermissionDenied) "Firestore Admin Permission Denied" else "Could Not Load Records",
+                text = if (isPermissionDenied) "Admin Access Locked" else "Could Not Load Records",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
             Text(
                 text = if (isPermissionDenied) {
-                    "Verify you are signed in with danitem077@gmail.com (verified email) or add your UID under /admins/{uid} in Firebase Console."
+                    "Unlock the Super-Admin Desk using the owner passcode."
                 } else {
                     errorMessage
                 },

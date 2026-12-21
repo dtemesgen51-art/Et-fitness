@@ -8,15 +8,36 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.AiTokenConfig
 import com.example.core.ApiTokenManager
 import com.example.core.AppLanguage
+import com.example.core.AuditCategory
+import com.example.core.AuditLogAndRbacManager
+import com.example.core.AuditLogEntry
+import com.example.core.AuditOutcome
+import com.example.core.BiometricAuthHelper
 import com.example.core.CustomAiProvider
+import com.example.core.DataExportManager
+import com.example.core.DiscoveredSmartwatch
+import com.example.core.EncryptedSyncWorker
 import com.example.core.EthioAlarmScheduler
 import com.example.core.EthioFitnessRules
+import com.example.core.EthioFitnessWidgetProvider
 import com.example.core.EthioNotificationHelper
+import com.example.core.HeartRateReading
 import com.example.core.LanguagePreferences
+import com.example.core.MfaState
+import com.example.core.RbacRole
 import com.example.core.SecurityEncryptionHelper
+import com.example.core.SmartwatchBleManager
+import com.example.core.SmartwatchState
+import com.example.core.SyncAndBackupManager
+import com.example.core.SyncConfig
+import com.example.core.SyncStatus
+import com.example.core.SystemHealthSnapshot
+import com.example.core.TeamMember
+import com.example.core.TotpMfaManager
 import com.example.data.AdminUserActivitySummary
-import com.example.data.EthioFitnessRepository
 import com.example.data.GeminiFoodAndWorkoutService
+import com.example.data.LocalFitnessStore
+import com.example.model.AppTimestamp
 import com.example.model.BillingCycle
 import com.example.model.EffectiveSubscriptionInfo
 import com.example.model.EthioReminderAlarm
@@ -27,32 +48,25 @@ import com.example.model.MealLog
 import com.example.model.PlanTier
 import com.example.model.ReminderCategory
 import com.example.model.Sponsorship
-import com.example.model.SubscriptionStatus
 import com.example.model.TrainerChatMessage
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.VerificationRequest
 import com.example.model.VideoWorkoutCourse
 import com.example.model.WorkoutLog
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Date
 
 sealed interface FoodScannerUiState {
     data object Idle : FoodScannerUiState
@@ -67,23 +81,86 @@ sealed interface WorkoutGenerationState {
     data class Error(val message: String) : WorkoutGenerationState
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+/**
+ * Pure on-device ViewModel backed by [LocalFitnessStore] and direct HTTPS REST AI calls
+ * via [GeminiFoodAndWorkoutService]. Zero Firebase or Play Services dependencies.
+ */
 class EthioFitnessViewModel(
-    application: Application,
-    private val repository: EthioFitnessRepository,
-    private val aiService: GeminiFoodAndWorkoutService,
-    val currentUserId: String,
-    val userEmail: String,
-    val initialDisplayName: String
+    application: Application
 ) : AndroidViewModel(application) {
 
+    private val appCtx: Application = application
     private val dateKey: String = EthioFitnessRules.todayDateKey()
-    private val sevenDaysAgoKey: String = EthioFitnessRules.daysAgoDateKey(6)
+    private val aiService by lazy { GeminiFoodAndWorkoutService(appCtx.applicationContext) }
+
+    val currentUserId: String = "local_user"
+    val userEmail: String = EthioFitnessRules.SUPER_ADMIN_EMAIL
+
+    private val vmExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Handled ViewModel error safely: ${throwable.message}", throwable)
+    }
 
     private val _currentLanguage = MutableStateFlow(
-        runCatching { LanguagePreferences.loadLanguage(application) }.getOrDefault(AppLanguage.EN)
+        runCatching { LanguagePreferences.loadLanguage(appCtx) }.getOrDefault(AppLanguage.EN)
     )
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
+
+    private val _profile = MutableStateFlow(
+        UserProfile(
+            id = "local_user",
+            userId = "local_user",
+            fullName = "Athlete",
+            username = "ethio_athlete",
+            preferredLanguage = _currentLanguage.value.code,
+            onboardingCompleted = true,
+            planTier = PlanTier.FREE.wireValue,
+            subscriptionStatus = "free",
+            waterDateKey = dateKey
+        )
+    )
+    val profile: StateFlow<UserProfile> = _profile.asStateFlow()
+
+    private val _allMeals = MutableStateFlow<List<MealLog>>(emptyList())
+    val todayMealsState: StateFlow<UiState<List<MealLog>>> = _allMeals
+        .map<List<MealLog>, UiState<List<MealLog>>> { list ->
+            UiState.Success(list.filter { it.dateKey == dateKey })
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(emptyList()))
+
+    val recentMealsState: StateFlow<UiState<List<MealLog>>> = _allMeals
+        .map<List<MealLog>, UiState<List<MealLog>>> { UiState.Success(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(emptyList()))
+
+    private val _allWorkouts = MutableStateFlow<List<WorkoutLog>>(emptyList())
+    val todayWorkoutState: StateFlow<UiState<WorkoutLog?>> = _allWorkouts
+        .map<List<WorkoutLog>, UiState<WorkoutLog?>> { list ->
+            UiState.Success(list.firstOrNull { it.dateKey == dateKey })
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(null))
+
+    val recentWorkoutsState: StateFlow<UiState<List<WorkoutLog>>> = _allWorkouts
+        .map<List<WorkoutLog>, UiState<List<WorkoutLog>>> { UiState.Success(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(emptyList()))
+
+    private val _requests = MutableStateFlow<List<VerificationRequest>>(emptyList())
+    private val _sponsorships = MutableStateFlow<List<Sponsorship>>(emptyList())
+
+    val approvedSponsorshipsState: StateFlow<List<Sponsorship>> = _sponsorships
+        .map { list -> list.filter { it.status == "approved" } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val effectiveSubscription: StateFlow<EffectiveSubscriptionInfo> = combine(
+        _profile,
+        _requests
+    ) { p, reqs ->
+        val latestReq = reqs.firstOrNull { it.userId == currentUserId }
+        runCatching { EthioFitnessRules.resolveEffectiveSubscription(p, latestReq) }
+            .getOrElse { EthioFitnessRules.resolveEffectiveSubscription(null, null) }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        EthioFitnessRules.resolveEffectiveSubscription(null, null)
+    )
 
     private val _scannerState = MutableStateFlow<FoodScannerUiState>(FoodScannerUiState.Idle)
     val scannerState: StateFlow<FoodScannerUiState> = _scannerState.asStateFlow()
@@ -93,6 +170,9 @@ class EthioFitnessViewModel(
 
     private val _dailyMealPlanState = MutableStateFlow<UiState<GeneratedDailyMealPlan>?>(null)
     val dailyMealPlanState: StateFlow<UiState<GeneratedDailyMealPlan>?> = _dailyMealPlanState.asStateFlow()
+
+    private val _smartMealIdeasState = MutableStateFlow<UiState<String>?>(null)
+    val smartMealIdeasState: StateFlow<UiState<String>?> = _smartMealIdeasState.asStateFlow()
 
     private val _sportClipGuideState = MutableStateFlow<UiState<Pair<String, String>>?>(null)
     val sportClipGuideState: StateFlow<UiState<Pair<String, String>>?> = _sportClipGuideState.asStateFlow()
@@ -129,7 +209,7 @@ class EthioFitnessViewModel(
             TrainerChatMessage(
                 id = "welcome",
                 isUser = false,
-                text = "Selam! I'm Trainer, your Gemini AI fitness, medical-aware nutrition & gym coach. Ask me about Ethiopian meals, gram macros, or your gym routine!"
+                text = "Selam! I'm Trainer, your AI fitness, nutrition & gym coach. Add your Gemini, ChatGPT, or Claude API key in Profile -> AI API Key to chat, scan meals, and generate plans."
             )
         )
     )
@@ -144,10 +224,6 @@ class EthioFitnessViewModel(
     private val _trainerError = MutableStateFlow<String?>(null)
     val trainerError: StateFlow<String?> = _trainerError.asStateFlow()
 
-    private val _smartMealIdeasState = MutableStateFlow<UiState<String>?>(null)
-    val smartMealIdeasState: StateFlow<UiState<String>?> = _smartMealIdeasState.asStateFlow()
-
-    // On-device encrypted AI API Token & App Check Debug Token state (loaded asynchronously on IO)
     private val _aiTokenConfig = MutableStateFlow(AiTokenConfig())
     val aiTokenConfig: StateFlow<AiTokenConfig> = _aiTokenConfig.asStateFlow()
 
@@ -163,26 +239,21 @@ class EthioFitnessViewModel(
     private val _apiTokenStatusIsError = MutableStateFlow(false)
     val apiTokenStatusIsError: StateFlow<Boolean> = _apiTokenStatusIsError.asStateFlow()
 
-    // Admin Control Center state
-    private val _isSuperAdminAuthorized = MutableStateFlow(
-        userEmail.equals(EthioFitnessRules.SUPER_ADMIN_EMAIL, ignoreCase = true)
-    )
-    val isSuperAdminAuthorized: StateFlow<Boolean> = _isSuperAdminAuthorized.asStateFlow()
-
-    private val _isCheckingAdminAccess = MutableStateFlow(false)
-    val isCheckingAdminAccess: StateFlow<Boolean> = _isCheckingAdminAccess.asStateFlow()
-
+    // Admin Control Center state (protected by owner passcode)
     private val _adminUnlocked = MutableStateFlow(false)
     val adminUnlocked: StateFlow<Boolean> = _adminUnlocked.asStateFlow()
 
-    private val _adminUsersState = MutableStateFlow<UiState<List<UserProfile>>>(UiState.Success(emptyList()))
-    val adminUsersState: StateFlow<UiState<List<UserProfile>>> = _adminUsersState.asStateFlow()
+    val adminUsersState: StateFlow<UiState<List<UserProfile>>> = _profile
+        .map<UserProfile, UiState<List<UserProfile>>> { UiState.Success(listOf(it)) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(emptyList()))
 
-    private val _adminRequestsState = MutableStateFlow<UiState<List<VerificationRequest>>>(UiState.Success(emptyList()))
-    val adminRequestsState: StateFlow<UiState<List<VerificationRequest>>> = _adminRequestsState.asStateFlow()
+    val adminRequestsState: StateFlow<UiState<List<VerificationRequest>>> = _requests
+        .map<List<VerificationRequest>, UiState<List<VerificationRequest>>> { UiState.Success(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(emptyList()))
 
-    private val _adminSponsorshipsState = MutableStateFlow<UiState<List<Sponsorship>>>(UiState.Success(emptyList()))
-    val adminSponsorshipsState: StateFlow<UiState<List<Sponsorship>>> = _adminSponsorshipsState.asStateFlow()
+    val adminSponsorshipsState: StateFlow<UiState<List<Sponsorship>>> = _sponsorships
+        .map<List<Sponsorship>, UiState<List<Sponsorship>>> { UiState.Success(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(emptyList()))
 
     private val _isSubmittingSponsor = MutableStateFlow(false)
     val isSubmittingSponsor: StateFlow<Boolean> = _isSubmittingSponsor.asStateFlow()
@@ -190,7 +261,7 @@ class EthioFitnessViewModel(
     private val _isAdminBusy = MutableStateFlow(false)
     val isAdminBusy: StateFlow<Boolean> = _isAdminBusy.asStateFlow()
 
-    private val _adminLastSyncedMillis = MutableStateFlow<Long?>(null)
+    private val _adminLastSyncedMillis = MutableStateFlow<Long?>(System.currentTimeMillis())
     val adminLastSyncedMillis: StateFlow<Long?> = _adminLastSyncedMillis.asStateFlow()
 
     private val _lastGeneratedOtpResult = MutableStateFlow<Pair<String, String>?>(null)
@@ -199,400 +270,153 @@ class EthioFitnessViewModel(
     private val _adminUserActivitySummaries = MutableStateFlow<Map<String, AdminUserActivitySummary>>(emptyMap())
     val adminUserActivitySummaries: StateFlow<Map<String, AdminUserActivitySummary>> = _adminUserActivitySummaries.asStateFlow()
 
-    private var hasTriggeredAutoExpire = false
-    private var lastFirestoreLanguage: String? = null
-    private var pendingLanguageCode: String? = null
-    private var languagePersistJob: Job? = null
-    private var lastNotifiedOtpCode: String? = null
+    // ---- Enterprise Security, MFA, Sync, RBAC, Audit & Smartwatch State ----
+    private val _biometricLockEnabled = MutableStateFlow(BiometricAuthHelper.isLockEnabled(appCtx))
+    val biometricLockEnabled: StateFlow<Boolean> = _biometricLockEnabled.asStateFlow()
 
-    private val _retryTrigger = MutableStateFlow(0)
+    private val _appUnlocked = MutableStateFlow(!BiometricAuthHelper.isLockEnabled(appCtx))
+    val appUnlocked: StateFlow<Boolean> = _appUnlocked.asStateFlow()
 
-    fun retryInitialLoad() {
-        _retryTrigger.value += 1
-    }
+    private val _mfaState = MutableStateFlow(MfaState())
+    val mfaState: StateFlow<MfaState> = _mfaState.asStateFlow()
 
-    val userProfileState: StateFlow<UiState<UserProfile?>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeUserProfile(currentUserId)
-                .toUiStateFlow("Failed to load profile")
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
+    private val _latestRecoveryCodes = MutableStateFlow<List<String>>(emptyList())
+    val latestRecoveryCodes: StateFlow<List<String>> = _latestRecoveryCodes.asStateFlow()
+
+    private val _syncConfig = MutableStateFlow(SyncConfig())
+    val syncConfig: StateFlow<SyncConfig> = _syncConfig.asStateFlow()
+
+    private val _isSyncingNow = MutableStateFlow(false)
+    val isSyncingNow: StateFlow<Boolean> = _isSyncingNow.asStateFlow()
+
+    private val _systemHealth = MutableStateFlow(
+        SystemHealthSnapshot(
+            isOnline = false,
+            transportLabel = "Checking…",
+            ramUsedMb = 0L,
+            ramMaxMb = 128L,
+            vaultEncryptionActive = false,
+            localStorageKb = 0L,
+            recordCount = 0
         )
-
-    val verificationRequestState: StateFlow<UiState<VerificationRequest?>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeVerificationRequest(currentUserId)
-                .toUiStateFlow("Failed to load verification status")
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
-
-    val todayMealsState: StateFlow<UiState<List<MealLog>>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeTodayMeals(currentUserId, dateKey)
-                .toUiStateFlow("Failed to load today's meals")
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
-
-    val recentMealsState: StateFlow<UiState<List<MealLog>>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeRecentMeals(currentUserId, sevenDaysAgoKey)
-                .toUiStateFlow("Failed to load weekly meals")
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
-
-    val todayWorkoutState: StateFlow<UiState<WorkoutLog?>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeTodayWorkout(currentUserId, dateKey)
-                .toUiStateFlow("Failed to load today's workout")
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
-
-    val recentWorkoutsState: StateFlow<UiState<List<WorkoutLog>>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeRecentWorkouts(currentUserId, sevenDaysAgoKey)
-                .toUiStateFlow("Failed to load weekly workouts")
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
-
-    private val vmExceptionHandler = CoroutineExceptionHandler { _, throwable ->
-        Log.e(TAG, "Handled ViewModel coroutine error safely: ${throwable.message}", throwable)
-    }
-
-    val approvedSponsorshipsState: StateFlow<List<Sponsorship>> =
-        _retryTrigger.flatMapLatest {
-            repository.observeApprovedSponsorships()
-                .catch { err ->
-                    Log.w(TAG, "Sponsors stream error suppressed: ${err.message}")
-                    emit(emptyList())
-                }
-        }.catch { err ->
-            Log.w(TAG, "Sponsors outer stream error suppressed: ${err.message}")
-            emit(emptyList())
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptyList()
-        )
-
-    val effectiveSubscription: StateFlow<EffectiveSubscriptionInfo> = combine(
-        userProfileState,
-        verificationRequestState
-    ) { profileUi, verifUi ->
-        val profile = (profileUi as? UiState.Success)?.data
-        val verif = (verifUi as? UiState.Success)?.data
-        runCatching { EthioFitnessRules.resolveEffectiveSubscription(profile, verif) }
-            .getOrElse { EthioFitnessRules.resolveEffectiveSubscription(null, null) }
-    }.catch { err ->
-        Log.w(TAG, "Subscription combine error suppressed: ${err.message}")
-        emit(EthioFitnessRules.resolveEffectiveSubscription(null, null))
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = EthioFitnessRules.resolveEffectiveSubscription(null, null)
     )
+    val systemHealth: StateFlow<SystemHealthSnapshot> = _systemHealth.asStateFlow()
+
+    private val _auditLogs = MutableStateFlow<List<AuditLogEntry>>(emptyList())
+    val auditLogs: StateFlow<List<AuditLogEntry>> = _auditLogs.asStateFlow()
+
+    private val _teamMembers = MutableStateFlow<List<TeamMember>>(emptyList())
+    val teamMembers: StateFlow<List<TeamMember>> = _teamMembers.asStateFlow()
+
+    private val _activeRole = MutableStateFlow(RbacRole.OWNER)
+    val activeRole: StateFlow<RbacRole> = _activeRole.asStateFlow()
+
+    private val _heartRateHistory = MutableStateFlow<List<HeartRateReading>>(emptyList())
+    val heartRateHistory: StateFlow<List<HeartRateReading>> = _heartRateHistory.asStateFlow()
+
+    private val watchManager = SmartwatchBleManager(appCtx) { reading ->
+        val next = (listOf(reading) + _heartRateHistory.value).take(120)
+        _heartRateHistory.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveHeartRateHistory(appCtx, next)
+            refreshWidgetSnapshot()
+        }
+    }
+    val smartwatchState: StateFlow<SmartwatchState> = watchManager.state
 
     init {
         viewModelScope.launch(vmExceptionHandler) {
-            val appCtx = getApplication<Application>().applicationContext ?: getApplication()
-            val (savedAlarms, savedConfig) = withContext(Dispatchers.IO) {
-                val a = runCatching { EthioAlarmScheduler.loadAlarms(appCtx) }
+            val loaded = withContext(Dispatchers.IO) {
+                val prof = LocalFitnessStore.loadProfile(appCtx, _currentLanguage.value, useEncryptedVault = true)
+                val meals = LocalFitnessStore.loadMeals(appCtx)
+                val workouts = LocalFitnessStore.loadWorkouts(appCtx)
+                val reqs = LocalFitnessStore.loadRequests(appCtx)
+                val sponsors = LocalFitnessStore.loadSponsors(appCtx)
+                val hr = LocalFitnessStore.loadHeartRateHistory(appCtx)
+                val savedAlarms = runCatching { EthioAlarmScheduler.loadAlarms(appCtx) }
                     .getOrDefault(EthioAlarmScheduler.defaultAlarms())
-                val c = runCatching { ApiTokenManager.readConfig(appCtx) }
+                val savedConfig = runCatching { ApiTokenManager.readConfig(appCtx) }
                     .getOrDefault(AiTokenConfig())
-                a to c
+                val mfa = runCatching { TotpMfaManager.loadState(appCtx) }.getOrDefault(MfaState())
+                val syncCfg = runCatching { SyncAndBackupManager.loadConfig(appCtx) }.getOrDefault(SyncConfig())
+                val logs = runCatching { AuditLogAndRbacManager.loadAuditLogs(appCtx) }.getOrDefault(emptyList())
+                val team = runCatching { AuditLogAndRbacManager.loadTeamMembers(appCtx) }.getOrDefault(emptyList())
+                val role = runCatching { AuditLogAndRbacManager.loadActiveRole(appCtx) }.getOrDefault(RbacRole.OWNER)
+                val health = runCatching {
+                    SyncAndBackupManager.collectSystemHealth(appCtx, meals.size + workouts.size + reqs.size + sponsors.size)
+                }.getOrDefault(_systemHealth.value)
+                LoadedLocalData(prof, meals, workouts, reqs, sponsors, hr, savedAlarms, savedConfig, mfa, syncCfg, logs, team, role, health)
             }
-            _alarms.value = savedAlarms
-            _aiTokenConfig.value = savedConfig
-        }
-
-        viewModelScope.launch(vmExceptionHandler) {
-            _isCheckingAdminAccess.value = true
-            _isSuperAdminAuthorized.value = try {
-                repository.checkIsCurrentUserAdmin()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Log.w(TAG, "Admin check failed safely: ${t.message}")
-                false
-            } finally {
-                _isCheckingAdminAccess.value = false
-            }
-        }
-
-        viewModelScope.launch(vmExceptionHandler) {
-            userProfileState.collect { state ->
-                val profile = (state as? UiState.Success)?.data ?: return@collect
-
-                try {
-                    // Sync preferred language from Firestore without overriding an in-flight user tap
-                    val profileLangCode = profile.preferredLanguage.trim().lowercase()
-                    if (profileLangCode in setOf("en", "am", "om")) {
-                        if (pendingLanguageCode != null) {
-                            if (profileLangCode == pendingLanguageCode) {
-                                lastFirestoreLanguage = profileLangCode
-                                pendingLanguageCode = null
-                            }
-                        } else if (profileLangCode != lastFirestoreLanguage) {
-                            lastFirestoreLanguage = profileLangCode
-                            val profileLang = AppLanguage.fromCode(profileLangCode)
-                            if (profileLang != _currentLanguage.value) {
-                                _currentLanguage.value = profileLang
-                                LanguagePreferences.saveLanguage(getApplication(), profileLang)
-                            }
-                        }
-                    }
-
-                    // Auto-notify user when an Admin generates a 1-time OTP for their account
-                    val otpCode = profile.pendingOtpCode?.trim()
-                    if (!otpCode.isNullOrBlank() && profile.pendingOtpUsed == false && otpCode != lastNotifiedOtpCode) {
-                        lastNotifiedOtpCode = otpCode
-                        val planTier = PlanTier.fromRaw(profile.pendingOtpPlanTier)
-                        val cycle = BillingCycle.fromRaw(profile.pendingOtpBillingCycle)
-                        val planLabel = "${planTier.label} (${cycle.label})"
-                        runCatching {
-                            EthioNotificationHelper.showOtpReadyNotification(getApplication(), planLabel, otpCode)
-                        }
-                    }
-
-                    // Subscription auto-expiration lock when endDate has passed
-                    if (!hasTriggeredAutoExpire && EthioFitnessRules.needsAutoExpirationLock(profile)) {
-                        hasTriggeredAutoExpire = true
-                        runCatching {
-                            repository.autoExpireSubscriptionIfNeeded()
-                        }.onFailure { err ->
-                            Log.w(TAG, "Auto-expire skipped safely: ${err.message}")
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Profile observer error suppressed: ${t.message}")
-                }
-            }
-        }
-
-        // Sync daily subscription renewal reminder notifications (<= 10 days warning, <= 5 days urgent)
-        viewModelScope.launch(vmExceptionHandler) {
-            combine(effectiveSubscription, _currentLanguage) { sub, lang -> sub to lang }
-                .catch { err -> Log.w(TAG, "Renewal reminder flow error: ${err.message}") }
-                .collect { (sub, lang) ->
-                    runCatching {
-                        EthioAlarmScheduler.syncSubscriptionRenewalReminder(
-                            context = getApplication(),
-                            isPaidActive = sub.isPaidActive,
-                            daysRemaining = sub.daysRemaining,
-                            planLabel = sub.planTier.label,
-                            language = lang
-                        )
-                    }
-                }
+            _profile.value = loaded.profile
+            _allMeals.value = loaded.meals
+            _allWorkouts.value = loaded.workouts
+            _requests.value = loaded.requests
+            _sponsorships.value = loaded.sponsors
+            _heartRateHistory.value = loaded.heartRates
+            _alarms.value = loaded.alarms
+            _aiTokenConfig.value = loaded.tokenConfig
+            _mfaState.value = loaded.mfa
+            _syncConfig.value = loaded.syncConfig
+            _auditLogs.value = loaded.auditLogs
+            _teamMembers.value = loaded.teamMembers
+            _activeRole.value = loaded.activeRole
+            _systemHealth.value = loaded.health
+            checkAndAutoExpireOnFeatureAccess()
+            refreshWidgetSnapshot()
         }
     }
 
-    fun checkAndAutoExpireOnFeatureAccess() {
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        if (!hasTriggeredAutoExpire && EthioFitnessRules.needsAutoExpirationLock(profile)) {
-            hasTriggeredAutoExpire = true
-            viewModelScope.launch {
-                repository.autoExpireSubscriptionIfNeeded()
-            }
-        }
-    }
+    private data class LoadedLocalData(
+        val profile: UserProfile,
+        val meals: List<MealLog>,
+        val workouts: List<WorkoutLog>,
+        val requests: List<VerificationRequest>,
+        val sponsors: List<Sponsorship>,
+        val heartRates: List<HeartRateReading>,
+        val alarms: List<EthioReminderAlarm>,
+        val tokenConfig: AiTokenConfig,
+        val mfa: MfaState,
+        val syncConfig: SyncConfig,
+        val auditLogs: List<AuditLogEntry>,
+        val teamMembers: List<TeamMember>,
+        val activeRole: RbacRole,
+        val health: SystemHealthSnapshot
+    )
 
-    fun setLanguage(language: AppLanguage) {
-        _currentLanguage.value = language
-        LanguagePreferences.saveLanguage(getApplication(), language)
-        val profile = (userProfileState.value as? UiState.Success)?.data
-        if (profile != null) {
-            pendingLanguageCode = language.code
-            languagePersistJob?.cancel()
-            languagePersistJob = viewModelScope.launch {
-                repository.updatePreferredLanguage(language.code)
-                    .onSuccess {
-                        lastFirestoreLanguage = language.code
-                        if (pendingLanguageCode == language.code) {
-                            pendingLanguageCode = null
-                        }
-                    }
-                    .onFailure { err ->
-                        if (pendingLanguageCode == language.code) {
-                            pendingLanguageCode = null
-                        }
-                        // Language stays applied locally; log remote sync issue without blocking UX
-                        Log.w(TAG, "Language remote sync deferred: ${err.message}")
-                    }
-            }
-        }
-    }
-
-    fun openUpgradeModal(preferredTier: PlanTier = PlanTier.PREMIUM) {
-        _preselectedPlanTier.value = if (preferredTier == PlanTier.ECONOMY) PlanTier.ECONOMY else PlanTier.PREMIUM
-        _showUpgradeModal.value = true
-    }
-
-    fun dismissUpgradeModal() {
-        _showUpgradeModal.value = false
-    }
-
-    fun openTrainerChat() {
-        checkAndAutoExpireOnFeatureAccess()
-        _showTrainerChat.value = true
-    }
-
-    fun dismissTrainerChat() {
-        _showTrainerChat.value = false
+    fun showActionMessage(message: String) {
+        _actionMessage.value = message
     }
 
     fun clearActionMessage() {
         _actionMessage.value = null
     }
 
-    fun showActionMessage(message: String) {
-        _actionMessage.value = message
-    }
-
-    // --- AI API Token & App Check Debug Token ---
-
-    fun openApiTokenModal() {
-        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-        _apiTokenStatusMessage.value = null
-        _apiTokenStatusIsError.value = false
-        _showApiTokenModal.value = true
-    }
-
-    fun dismissApiTokenModal() {
-        _showApiTokenModal.value = false
-    }
-
-    fun testAndSaveCustomApiKey(
-        selectedProvider: CustomAiProvider,
-        rawKey: String,
-        preferCustom: Boolean
-    ) {
-        val cleanKey = ApiTokenManager.sanitizeApiKey(rawKey)
-        if (cleanKey.isEmpty() || _isTestingApiToken.value) return
-        viewModelScope.launch {
-            _isTestingApiToken.value = true
-            _apiTokenStatusMessage.value = null
-            _apiTokenStatusIsError.value = false
-            val res = ApiTokenManager.testAndResolveKey(selectedProvider, cleanKey)
-            _isTestingApiToken.value = false
-            res.onSuccess { (resolvedProvider, resolvedModel) ->
-                val savedOk = ApiTokenManager.saveCustomApiKey(
-                    context = getApplication(),
-                    provider = resolvedProvider,
-                    apiKey = cleanKey,
-                    resolvedModel = resolvedModel,
-                    preferCustomKey = preferCustom
-                )
-                _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-                if (savedOk) {
-                    _apiTokenStatusIsError.value = false
-                    _apiTokenStatusMessage.value = "Connected & saved securely! ${resolvedProvider.displayName} model: $resolvedModel"
-                    _trainerError.value = null
-                    if (_scannerState.value is FoodScannerUiState.Error) {
-                        _scannerState.value = FoodScannerUiState.Idle
-                    }
-                    _actionMessage.value = "${resolvedProvider.displayName} API key verified and saved."
-                } else {
-                    _apiTokenStatusIsError.value = true
-                    _apiTokenStatusMessage.value = "Key verified, but device storage could not save it. Please try again."
-                }
-            }.onFailure { err ->
-                _apiTokenStatusIsError.value = true
-                _apiTokenStatusMessage.value = err.localizedMessage ?: "API key test failed."
-            }
+    fun checkAndAutoExpireOnFeatureAccess() {
+        val current = _profile.value
+        if (EthioFitnessRules.needsAutoExpirationLock(current)) {
+            val updated = current.copy(
+                planTier = PlanTier.FREE.wireValue,
+                subscriptionStatus = "expired"
+            )
+            _profile.value = updated
+            saveProfileAsync(updated)
         }
     }
 
-    fun saveCustomApiKeyWithoutTest(
-        selectedProvider: CustomAiProvider,
-        rawKey: String,
-        preferCustom: Boolean
-    ) {
-        val res = ApiTokenManager.saveKeyWithoutTest(
-            context = getApplication(),
-            selectedProvider = selectedProvider,
-            rawKey = rawKey,
-            preferCustomKey = preferCustom
-        )
-        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-        res.onSuccess { (resolvedProvider, resolvedModel) ->
-            _apiTokenStatusIsError.value = false
-            _apiTokenStatusMessage.value = "Saved ${resolvedProvider.displayName} key without testing (model: $resolvedModel). Tap \"Test Saved Key\" when online."
-            _trainerError.value = null
-            if (_scannerState.value is FoodScannerUiState.Error) {
-                _scannerState.value = FoodScannerUiState.Idle
-            }
-            _actionMessage.value = "${resolvedProvider.displayName} API key saved."
-        }.onFailure { err ->
-            _apiTokenStatusIsError.value = true
-            _apiTokenStatusMessage.value = err.localizedMessage ?: "Could not save API key."
+    private fun saveProfileAsync(p: UserProfile) {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveProfile(appCtx, p)
         }
     }
 
-    fun runApiTokenDiagnostics() {
-        if (_isTestingApiToken.value) return
-        viewModelScope.launch {
-            _isTestingApiToken.value = true
-            _apiTokenStatusMessage.value = null
-            _apiTokenStatusIsError.value = false
-            val (ok, report) = ApiTokenManager.runDiagnostics(getApplication())
-            _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-            _isTestingApiToken.value = false
-            _apiTokenStatusIsError.value = !ok
-            _apiTokenStatusMessage.value = report
+    fun setLanguage(language: AppLanguage) {
+        _currentLanguage.value = language
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            runCatching { LanguagePreferences.saveLanguage(appCtx, language) }
         }
-    }
-
-    fun setPreferCustomApiKey(preferCustom: Boolean) {
-        ApiTokenManager.setPreferCustomKey(getApplication(), preferCustom)
-        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-    }
-
-    fun clearCustomApiKey() {
-        ApiTokenManager.clearCustomApiKey(getApplication())
-        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-        _apiTokenStatusIsError.value = false
-        _apiTokenStatusMessage.value = "Saved API key removed. Using default Firebase AI."
-    }
-
-    fun saveAppCheckDebugToken(rawToken: String) {
-        val cleanToken = rawToken.trim()
-        if (cleanToken.length < 8) {
-            _apiTokenStatusIsError.value = true
-            _apiTokenStatusMessage.value = "Please enter a valid App Check debug token UUID."
-            return
-        }
-        ApiTokenManager.saveAppCheckDebugToken(getApplication(), cleanToken)
-        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-        _apiTokenStatusIsError.value = false
-        _apiTokenStatusMessage.value = "Debug token saved. Close and reopen the app once to activate it."
-        _actionMessage.value = "App Check debug token saved."
-    }
-
-    fun clearAppCheckDebugToken() {
-        ApiTokenManager.clearAppCheckDebugToken(getApplication())
-        _aiTokenConfig.value = ApiTokenManager.readConfig(getApplication())
-        _apiTokenStatusIsError.value = false
-        _apiTokenStatusMessage.value = "App Check debug token cleared."
+        val updated = _profile.value.copy(preferredLanguage = language.code)
+        _profile.value = updated
+        saveProfileAsync(updated)
     }
 
     fun saveProfile(
@@ -606,203 +430,159 @@ class EthioFitnessViewModel(
         fitnessGoal: String,
         activityLevel: String,
         preferredLanguage: AppLanguage,
-        targetMuscleGroup: String? = null,
-        medicalCondition: String? = null,
-        medications: String? = null,
-        mealBudgetTier: MealBudgetTier? = null,
-        onSuccess: () -> Unit = {}
+        targetMuscleGroup: String? = _profile.value.targetMuscleGroup,
+        medicalCondition: String? = _profile.value.medicalCondition,
+        medications: String? = _profile.value.medications,
+        mealBudgetTier: MealBudgetTier? = null
     ) {
+        _isSavingProfile.value = true
+        val calGoal = EthioFitnessRules.calculateDailyCalorieGoal(
+            age = age,
+            gender = gender,
+            weightKg = weightKg,
+            heightCm = heightCm,
+            activityLevel = activityLevel,
+            fitnessGoal = fitnessGoal
+        )
+        val updated = _profile.value.copy(
+            fullName = fullName.trim().ifBlank { "Athlete" },
+            username = EthioFitnessRules.normalizeUsername(username).ifBlank { "ethio_athlete" },
+            phoneNumber = phoneNumber.trim(),
+            age = age.coerceIn(13, 100),
+            gender = gender,
+            weightKg = weightKg.coerceIn(25.0, 350.0),
+            heightCm = heightCm.coerceIn(100.0, 250.0),
+            fitnessGoal = fitnessGoal,
+            targetMuscleGroup = targetMuscleGroup,
+            activityLevel = activityLevel,
+            preferredLanguage = preferredLanguage.code,
+            medicalCondition = medicalCondition?.trim()?.takeIf { it.isNotBlank() },
+            medications = medications?.trim()?.takeIf { it.isNotBlank() },
+            mealBudgetTier = mealBudgetTier?.wireValue ?: _profile.value.mealBudgetTier,
+            dailyCalorieGoal = calGoal,
+            onboardingCompleted = true,
+            updatedAt = AppTimestamp.now()
+        )
         _currentLanguage.value = preferredLanguage
-        LanguagePreferences.saveLanguage(getApplication(), preferredLanguage)
-
-        val currentProfile = (userProfileState.value as? UiState.Success)?.data
-        val resolvedMuscle = if (fitnessGoal == "Muscle Gain") {
-            targetMuscleGroup ?: currentProfile?.targetMuscleGroup ?: "Abs"
-        } else {
-            null
+        _profile.value = updated
+        saveProfileAsync(updated)
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            runCatching { LanguagePreferences.saveLanguage(appCtx, preferredLanguage) }
         }
-        val resolvedCondition = medicalCondition ?: currentProfile?.medicalCondition
-        val resolvedMeds = medications ?: currentProfile?.medications
-        val resolvedBudget = mealBudgetTier?.wireValue
-            ?: currentProfile?.mealBudgetTier
-            ?: MealBudgetTier.BUDGET.wireValue
-
-        viewModelScope.launch {
-            _isSavingProfile.value = true
-            val result = repository.saveUserProfile(
-                fullName = fullName,
-                usernameRaw = username,
-                phoneNumberRaw = phoneNumber,
-                email = userEmail,
-                age = age,
-                gender = gender,
-                weightKg = weightKg,
-                heightCm = heightCm,
-                fitnessGoal = fitnessGoal,
-                targetMuscleGroup = resolvedMuscle,
-                activityLevel = activityLevel,
-                medicalCondition = resolvedCondition,
-                medications = resolvedMeds,
-                mealBudgetTier = resolvedBudget,
-                preferredLanguage = preferredLanguage.code
-            )
-            _isSavingProfile.value = false
-            result.onSuccess {
-                _actionMessage.value = "Profile saved & encrypted."
-                onSuccess()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to save profile."
-            }
-        }
+        _isSavingProfile.value = false
+        _actionMessage.value = "Profile saved on this device!"
     }
 
-    fun updateGoalAndMuscle(newGoal: String, targetMuscleGroup: String?) {
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        viewModelScope.launch {
-            repository.updateGoalAndMuscle(profile, newGoal, targetMuscleGroup)
-                .onSuccess {
-                    _actionMessage.value = "Updated goal: $newGoal" +
-                        if (!targetMuscleGroup.isNullOrBlank() && newGoal == "Muscle Gain") " ($targetMuscleGroup)" else ""
-                }
-                .onFailure { err ->
-                    _actionMessage.value = err.localizedMessage ?: "Failed to update fitness goal."
-                }
-        }
+    fun updateGoalAndMuscle(goal: String, muscle: String?) {
+        val current = _profile.value
+        val newCal = EthioFitnessRules.calculateDailyCalorieGoal(
+            age = current.age,
+            gender = current.gender,
+            weightKg = current.weightKg,
+            heightCm = current.heightCm,
+            activityLevel = current.activityLevel,
+            fitnessGoal = goal
+        )
+        val updated = current.copy(
+            fitnessGoal = goal,
+            targetMuscleGroup = muscle,
+            dailyCalorieGoal = newCal,
+            updatedAt = AppTimestamp.now()
+        )
+        _profile.value = updated
+        saveProfileAsync(updated)
+        _actionMessage.value = "Goal updated: $goal"
     }
 
-    fun updateCurrentWeight(newWeightKg: Double) {
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        if (newWeightKg !in 25.0..350.0) {
-            _actionMessage.value = "Please enter a valid weight between 25 and 350 kg."
-            return
-        }
-        viewModelScope.launch {
-            repository.updateUserWeight(profile, newWeightKg)
-                .onSuccess {
-                    _actionMessage.value = "Weight updated to ${"%.1f".format(newWeightKg)} kg!"
-                }
-                .onFailure { err ->
-                    _actionMessage.value = err.localizedMessage ?: "Could not update weight."
-                }
-        }
+    fun updateCurrentWeight(newKg: Double) {
+        val safeKg = newKg.coerceIn(25.0, 350.0)
+        val updated = _profile.value.copy(weightKg = safeKg, updatedAt = AppTimestamp.now())
+        _profile.value = updated
+        saveProfileAsync(updated)
+        _actionMessage.value = "Weight updated: ${"%.1f".format(safeKg)} kg"
     }
 
     fun updateMedicalAndBudgetProfile(
-        medicalCondition: String,
+        condition: String,
         medications: String,
-        mealBudgetTier: MealBudgetTier,
-        onSaved: () -> Unit = {}
+        budgetTier: MealBudgetTier,
+        onSaved: () -> Unit
     ) {
-        viewModelScope.launch {
-            _isSavingProfile.value = true
-            val res = repository.updateMedicalAndBudgetProfile(medicalCondition, medications, mealBudgetTier)
-            _isSavingProfile.value = false
-            res.onSuccess {
-                _actionMessage.value = "Medical & budget settings encrypted and saved."
-                onSaved()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to update medical profile."
-            }
-        }
+        _isSavingProfile.value = true
+        val updated = _profile.value.copy(
+            medicalCondition = condition.trim().takeIf { it.isNotBlank() },
+            medications = medications.trim().takeIf { it.isNotBlank() },
+            mealBudgetTier = budgetTier.wireValue,
+            updatedAt = AppTimestamp.now()
+        )
+        _profile.value = updated
+        saveProfileAsync(updated)
+        _isSavingProfile.value = false
+        _actionMessage.value = "Health & budget preferences saved!"
+        onSaved()
     }
 
     fun addWaterGlass() {
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        viewModelScope.launch {
-            repository.incrementWaterGlass(dateKey, profile.waterGlassesToday, profile.waterDateKey)
-                .onFailure { err ->
-                    _actionMessage.value = err.localizedMessage ?: "Could not log water."
-                }
+        val today = EthioFitnessRules.todayDateKey()
+        val current = _profile.value
+        val base = if (current.waterDateKey == today) current.waterGlassesToday else 0
+        val updated = current.copy(
+            waterGlassesToday = (base + 1).coerceAtMost(40),
+            waterDateKey = today
+        )
+        _profile.value = updated
+        saveProfileAsync(updated)
+        refreshWidgetSnapshot()
+    }
+
+    // ---- Alarms ----
+    fun toggleAlarm(alarmId: Int) {
+        val updated = _alarms.value.map { if (it.id == alarmId) it.copy(enabled = !it.enabled) else it }
+        _alarms.value = updated
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            runCatching { EthioAlarmScheduler.saveAlarms(appCtx, updated) }
         }
     }
 
-    fun submitTelebirrVerification(
-        selectedTier: PlanTier,
-        billingCycle: BillingCycle,
-        receiptFileName: String?,
-        receiptMimeType: String?,
-        receiptSizeBytes: Long?,
-        receiptPreviewBase64: String?,
-        onRedirectToTelegram: () -> Unit
-    ) {
-        val profile = (userProfileState.value as? UiState.Success)?.data
-        if (profile == null) {
-            _actionMessage.value = "Complete your profile first before upgrading."
-            return
+    fun addAlarm(category: ReminderCategory, title: String, hour: Int, minute: Int) {
+        val nextId = (_alarms.value.maxOfOrNull { it.id } ?: 200) + 1
+        val updated = _alarms.value + EthioReminderAlarm(
+            id = nextId,
+            category = category,
+            title = title.trim().ifBlank { category.defaultTitle },
+            hour = hour.coerceIn(0, 23),
+            minute = minute.coerceIn(0, 59),
+            enabled = true
+        )
+        _alarms.value = updated
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            runCatching { EthioAlarmScheduler.saveAlarms(appCtx, updated) }
         }
-        viewModelScope.launch {
-            _isSubmittingPayment.value = true
-            val result = repository.submitTelebirrVerification(
-                profile = profile,
-                selectedTier = selectedTier,
-                billingCycle = billingCycle,
-                receiptFileName = receiptFileName,
-                receiptMimeType = receiptMimeType,
-                receiptSizeBytes = receiptSizeBytes,
-                receiptPreviewBase64 = receiptPreviewBase64
-            )
-            _isSubmittingPayment.value = false
-            result.onSuccess {
-                hasTriggeredAutoExpire = false
-                _actionMessage.value = "Request saved! Opening @Ethiofitnesset on Telegram."
-                onRedirectToTelegram()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Could not submit verification request."
+    }
+
+    fun deleteAlarm(alarmId: Int) {
+        val updated = _alarms.value.filterNot { it.id == alarmId }
+        _alarms.value = updated
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            runCatching {
+                EthioAlarmScheduler.cancelAlarm(appCtx, alarmId)
+                EthioAlarmScheduler.saveAlarms(appCtx, updated)
             }
         }
     }
 
-    fun redeemOneTimeOtp(otpCode: String, onSuccess: () -> Unit = {}) {
-        viewModelScope.launch {
-            _isRedeemingOtp.value = true
-            val result = repository.redeemOneTimeOtp(otpCode)
-            _isRedeemingOtp.value = false
-            result.onSuccess { (tier, cycle) ->
-                hasTriggeredAutoExpire = false
-                _actionMessage.value = "Activated ${tier.label} (${cycle.label})! Welcome!"
-                onSuccess()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Invalid or expired OTP code."
-            }
-        }
-    }
-
+    // ---- AI Food Scanner ----
     fun analyzeMealPhoto(bitmap: Bitmap, dishHint: String = "") {
-        checkAndAutoExpireOnFeatureAccess()
-        val profile = (userProfileState.value as? UiState.Success)?.data
-        val sub = effectiveSubscription.value
-        if (!sub.canUseFoodScanner) {
-            openUpgradeModal(PlanTier.ECONOMY)
-            return
-        }
-        if (!sub.canUseUnlimitedScans && sub.scansRemainingToday <= 0) {
-            _actionMessage.value = "Daily Economy scan limit (5/5) reached. Upgrade to Premium for unlimited scans."
-            openUpgradeModal(PlanTier.PREMIUM)
-            return
-        }
-        if (profile == null) {
-            _scannerState.value = FoodScannerUiState.Error("Profile not loaded yet.", bitmap)
-            return
-        }
-
-        viewModelScope.launch {
-            _scannerState.value = FoodScannerUiState.Analyzing(bitmap)
+        _scannerState.value = FoodScannerUiState.Analyzing(bitmap)
+        viewModelScope.launch(vmExceptionHandler) {
             try {
-                val result = aiService.analyzeMealImage(bitmap, profile, _currentLanguage.value, dishHint)
-                repository.incrementDailyScanCount(dateKey, profile.dailyScanCount, profile.dailyScanDateKey)
-                _scannerState.value = FoodScannerUiState.ResultReady(bitmap, result)
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI food scan timed out", e)
-                _scannerState.value = FoodScannerUiState.Error(
-                    "Food scan timed out. Please check your connection and try again.",
-                    bitmap
-                )
+                val res = aiService.analyzeMealImage(bitmap, _profile.value, _currentLanguage.value, dishHint)
+                _scannerState.value = FoodScannerUiState.ResultReady(bitmap, res)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI food scan failed", e)
                 _scannerState.value = FoodScannerUiState.Error(
-                    e.localizedMessage ?: "Could not analyze food image. Please try another photo.",
+                    e.localizedMessage ?: "Could not analyze image. Check your AI API key and internet.",
                     bitmap
                 )
             }
@@ -813,333 +593,369 @@ class EthioFitnessViewModel(
         _scannerState.value = FoodScannerUiState.Idle
     }
 
-    fun logAnalyzedMeal(analysis: FoodAnalysisResult, mealType: String, onLogged: () -> Unit = {}) {
-        viewModelScope.launch {
-            _isLoggingMeal.value = true
-            val result = repository.logMeal(analysis, mealType, dateKey)
-            _isLoggingMeal.value = false
-            result.onSuccess {
-                _actionMessage.value = "Logged ${analysis.foodName} (+${analysis.calories} kcal)"
-                _scannerState.value = FoodScannerUiState.Idle
-                onLogged()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to log meal."
-            }
+    fun logAnalyzedMeal(result: FoodAnalysisResult, mealType: String, onComplete: () -> Unit) {
+        _isLoggingMeal.value = true
+        val entry = MealLog(
+            id = "meal_${System.currentTimeMillis()}",
+            userId = currentUserId,
+            foodName = result.foodName,
+            portionSize = result.portionSize,
+            calories = result.calories,
+            proteinGrams = result.proteinGrams,
+            carbsGrams = result.carbsGrams,
+            fatsGrams = result.fatsGrams,
+            fiberGrams = result.fiberGrams,
+            sugarGrams = result.sugarGrams,
+            sodiumMg = result.sodiumMg,
+            micronutrients = result.micronutrients,
+            mineralsDetail = result.mineralsDetail,
+            vitaminsDetail = result.vitaminsDetail,
+            healthScore = result.healthScore,
+            dietaryAdvice = result.dietaryAdvice,
+            dateKey = dateKey,
+            mealType = mealType,
+            createdAt = AppTimestamp.now()
+        )
+        val next = listOf(entry) + _allMeals.value
+        _allMeals.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveMeals(appCtx, next)
         }
+        _isLoggingMeal.value = false
+        _scannerState.value = FoodScannerUiState.Idle
+        refreshWidgetSnapshot()
+        _actionMessage.value = "Saved meal: ${result.foodName}"
+        onComplete()
     }
 
     fun deleteMeal(mealId: String) {
-        viewModelScope.launch {
-            repository.deleteMeal(mealId)
-                .onSuccess { _actionMessage.value = "Meal removed." }
-                .onFailure { err -> _actionMessage.value = err.localizedMessage ?: "Failed to delete meal." }
+        val next = _allMeals.value.filterNot { it.id == mealId }
+        _allMeals.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveMeals(appCtx, next)
         }
+        refreshWidgetSnapshot()
     }
 
+    // ---- AI Meal Plan, Ideas & Workouts ----
     fun generateDailyMealPlan(budgetTier: MealBudgetTier) {
-        checkAndAutoExpireOnFeatureAccess()
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        if (!effectiveSubscription.value.canUseDailyMealPlanPrep) {
-            openUpgradeModal(PlanTier.PREMIUM)
-            return
-        }
-        viewModelScope.launch {
-            _dailyMealPlanState.value = UiState.Loading
+        _dailyMealPlanState.value = UiState.Loading
+        viewModelScope.launch(vmExceptionHandler) {
             try {
-                val plan = aiService.generateDailyMealPlan(profile, budgetTier, _currentLanguage.value)
+                val plan = aiService.generateDailyMealPlan(_profile.value, budgetTier, _currentLanguage.value)
                 _dailyMealPlanState.value = UiState.Success(plan)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Daily meal plan failed", e)
-                _dailyMealPlanState.value = UiState.Error(
-                    e.localizedMessage ?: "Could not generate daily meal plan."
-                )
-            }
-        }
-    }
-
-    fun generateDailyWorkout() {
-        checkAndAutoExpireOnFeatureAccess()
-        val profile = (userProfileState.value as? UiState.Success)?.data
-        val sub = effectiveSubscription.value
-        if (!sub.canUseGymWorkouts) {
-            openUpgradeModal(PlanTier.PREMIUM)
-            return
-        }
-        if (profile == null) {
-            _workoutGenState.value = WorkoutGenerationState.Error("Profile not loaded yet.")
-            return
-        }
-
-        viewModelScope.launch {
-            _workoutGenState.value = WorkoutGenerationState.Generating
-            try {
-                val generated = aiService.generateDailyWorkout(profile, _currentLanguage.value)
-                val saveRes = repository.saveWorkoutRoutine(
-                    dateKey = dateKey,
-                    routineTitle = generated.routineTitle,
-                    focusArea = generated.focusArea,
-                    exercises = generated.exercises
-                )
-                saveRes.onSuccess {
-                    _workoutGenState.value = WorkoutGenerationState.Idle
-                    _actionMessage.value = "Today's personalized gym workout is ready!"
-                }.onFailure { err ->
-                    _workoutGenState.value = WorkoutGenerationState.Error(
-                        err.localizedMessage ?: "Failed to save workout routine."
-                    )
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Workout generation timed out", e)
-                _workoutGenState.value = WorkoutGenerationState.Error("Workout generation timed out. Please retry.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Workout generation failed", e)
-                _workoutGenState.value = WorkoutGenerationState.Error(
-                    e.localizedMessage ?: "Failed to generate workout."
-                )
-            }
-        }
-    }
-
-    fun generateSportClipGuide(course: VideoWorkoutCourse) {
-        checkAndAutoExpireOnFeatureAccess()
-        if (!effectiveSubscription.value.canUseVideoCourses) {
-            openUpgradeModal(PlanTier.PREMIUM)
-            return
-        }
-        viewModelScope.launch {
-            _sportClipGuideState.value = UiState.Loading
-            try {
-                val guide = aiService.generateSportClipGuide(
-                    courseTitle = course.title,
-                    targetMuscle = course.targetMuscle,
-                    goal = course.goalCategory,
-                    language = _currentLanguage.value
-                )
-                _sportClipGuideState.value = UiState.Success(course.id to guide)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Sport clip guide failed", e)
-                _sportClipGuideState.value = UiState.Error(e.localizedMessage ?: "Failed to generate form guide.")
-            }
-        }
-    }
-
-    fun toggleExercise(exerciseId: String, workout: WorkoutLog) {
-        checkAndAutoExpireOnFeatureAccess()
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        if (!effectiveSubscription.value.canUseGymWorkouts) {
-            openUpgradeModal(PlanTier.PREMIUM)
-            return
-        }
-        viewModelScope.launch {
-            repository.toggleExerciseCompletion(
-                dateKey = dateKey,
-                exerciseId = exerciseId,
-                currentCompletedIds = workout.completedExerciseIds,
-                totalExercises = workout.totalExercises,
-                currentStreak = profile.workoutStreak,
-                lastWorkoutDate = profile.lastWorkoutDate
-            ).onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to update workout progress."
-            }
-        }
-    }
-
-    fun sendTrainerMessage(question: String) {
-        checkAndAutoExpireOnFeatureAccess()
-        val profile = (userProfileState.value as? UiState.Success)?.data
-        val sub = effectiveSubscription.value
-        if (!sub.canUseTrainerChatbot) {
-            openUpgradeModal(PlanTier.ECONOMY)
-            return
-        }
-        if (!sub.canUseUnlimitedChatbot && sub.chatRemainingToday <= 0) {
-            _trainerError.value = "Daily Economy limit (5/5 messages) reached. Upgrade to Premium for unlimited coaching."
-            return
-        }
-        if (profile == null) {
-            _trainerError.value = "Profile not loaded yet."
-            return
-        }
-        val trimmed = question.trim()
-        if (trimmed.isEmpty() || _isTrainerResponding.value) return
-
-        val meals = (todayMealsState.value as? UiState.Success)?.data ?: emptyList()
-        val consumedToday = meals.sumOf { it.calories }
-        val userMsg = TrainerChatMessage(
-            id = "u_${System.currentTimeMillis()}",
-            isUser = true,
-            text = trimmed
-        )
-        val historySnapshot = _trainerMessages.value
-        _trainerMessages.value = historySnapshot + userMsg
-        _trainerError.value = null
-        _isTrainerResponding.value = true
-        _trainerStreamingText.value = ""
-
-        viewModelScope.launch {
-            try {
-                val reply = aiService.streamTrainerReply(
-                    historyMessages = historySnapshot,
-                    userQuestion = trimmed,
-                    profile = profile,
-                    caloriesConsumedToday = consumedToday,
-                    language = _currentLanguage.value,
-                    onPartialText = { partial ->
-                        _trainerStreamingText.value = partial
-                    }
-                )
-                _trainerStreamingText.value = null
-                _trainerMessages.value = _trainerMessages.value + TrainerChatMessage(
-                    id = "m_${System.currentTimeMillis()}",
-                    isUser = false,
-                    text = reply
-                )
-                repository.incrementDailyChatCount(dateKey, profile.dailyChatCount, profile.dailyChatDateKey)
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Trainer chat timed out", e)
-                _trainerStreamingText.value = null
-                _trainerError.value = "Trainer timed out. Please try again."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Trainer chat failed", e)
-                _trainerStreamingText.value = null
-                _trainerError.value = e.localizedMessage ?: "Trainer could not respond right now."
-            } finally {
-                _isTrainerResponding.value = false
+                _dailyMealPlanState.value = UiState.Error(e.localizedMessage ?: "Add your AI API key to generate meal plans.")
             }
         }
     }
 
     fun generateSmartMealIdeas() {
-        checkAndAutoExpireOnFeatureAccess()
-        val profile = (userProfileState.value as? UiState.Success)?.data ?: return
-        if (!effectiveSubscription.value.canUsePremiumInsights) {
-            openUpgradeModal(PlanTier.PREMIUM)
-            return
-        }
-        val meals = (todayMealsState.value as? UiState.Success)?.data ?: emptyList()
-        val remaining = (profile.dailyCalorieGoal - meals.sumOf { it.calories }).coerceAtLeast(150)
-
-        viewModelScope.launch {
-            _smartMealIdeasState.value = UiState.Loading
+        val consumed = _allMeals.value.filter { it.dateKey == dateKey }.sumOf { it.calories }
+        val remaining = (_profile.value.dailyCalorieGoal - consumed).coerceAtLeast(250)
+        _smartMealIdeasState.value = UiState.Loading
+        viewModelScope.launch(vmExceptionHandler) {
             try {
-                val ideas = aiService.generateSmartMealIdeas(profile, remaining, _currentLanguage.value)
+                val ideas = aiService.generateSmartMealIdeas(_profile.value, remaining, _currentLanguage.value)
                 _smartMealIdeasState.value = UiState.Success(ideas)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Smart meal ideas failed", e)
-                _smartMealIdeasState.value = UiState.Error(e.localizedMessage ?: "Could not generate meal ideas.")
+                _smartMealIdeasState.value = UiState.Error(e.localizedMessage ?: "Add your AI API key for meal ideas.")
             }
         }
     }
 
-    // --- Time Maker (Alarms & Reminders) ---
-
-    fun toggleAlarm(alarmId: Int) {
-        val updated = _alarms.value.map { alarm ->
-            if (alarm.id == alarmId) alarm.copy(enabled = !alarm.enabled) else alarm
+    fun generateDailyWorkout() {
+        _workoutGenState.value = WorkoutGenerationState.Generating
+        viewModelScope.launch(vmExceptionHandler) {
+            try {
+                val routine = aiService.generateDailyWorkout(_profile.value, _currentLanguage.value)
+                val log = WorkoutLog(
+                    id = "workout_${System.currentTimeMillis()}",
+                    userId = currentUserId,
+                    dateKey = dateKey,
+                    routineTitle = routine.routineTitle,
+                    focusArea = routine.focusArea,
+                    exercises = routine.exercises.map { it.toMap() },
+                    completedExerciseIds = emptyList(),
+                    totalExercises = routine.exercises.size,
+                    completed = false,
+                    createdAt = AppTimestamp.now()
+                )
+                val next = listOf(log) + _allWorkouts.value.filterNot { it.dateKey == dateKey }
+                _allWorkouts.value = next
+                withContext(Dispatchers.IO) { LocalFitnessStore.saveWorkouts(appCtx, next) }
+                _workoutGenState.value = WorkoutGenerationState.Idle
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _workoutGenState.value = WorkoutGenerationState.Error(
+                    e.localizedMessage ?: "Add your AI API key to generate workouts."
+                )
+            }
         }
-        _alarms.value = updated
-        EthioAlarmScheduler.saveAlarms(getApplication(), updated)
     }
 
-    fun addAlarm(category: ReminderCategory, title: String, hour: Int, minute: Int) {
-        val nextId = (_alarms.value.maxOfOrNull { it.id } ?: 200) + 1
-        val cleanTitle = title.trim().ifBlank { category.defaultTitle }
-        val newAlarm = EthioReminderAlarm(
-            id = nextId,
-            category = category,
-            title = cleanTitle,
-            hour = hour.coerceIn(0, 23),
-            minute = minute.coerceIn(0, 59),
-            enabled = true
+    fun toggleExercise(exerciseId: String, workout: WorkoutLog) {
+        val toggled = if (exerciseId in workout.completedExerciseIds) {
+            workout.completedExerciseIds - exerciseId
+        } else {
+            workout.completedExerciseIds + exerciseId
+        }
+        val completedAll = workout.totalExercises > 0 && toggled.size >= workout.totalExercises
+        val updatedWorkout = workout.copy(
+            completedExerciseIds = toggled,
+            completed = completedAll,
+            updatedAt = AppTimestamp.now()
         )
-        val updated = _alarms.value + newAlarm
-        _alarms.value = updated
-        EthioAlarmScheduler.saveAlarms(getApplication(), updated)
-        _actionMessage.value = "Reminder scheduled for %02d:%02d".format(newAlarm.hour, newAlarm.minute)
+        val next = _allWorkouts.value.map { if (it.id == workout.id) updatedWorkout else it }
+        _allWorkouts.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveWorkouts(appCtx, next)
+        }
+        if (completedAll && _profile.value.lastWorkoutDate != dateKey) {
+            val nextProfile = _profile.value.copy(
+                workoutStreak = _profile.value.workoutStreak + 1,
+                lastWorkoutDate = dateKey
+            )
+            _profile.value = nextProfile
+            saveProfileAsync(nextProfile)
+            refreshWidgetSnapshot()
+        }
     }
 
-    fun deleteAlarm(alarmId: Int) {
-        EthioAlarmScheduler.cancelAlarm(getApplication(), alarmId)
-        val updated = _alarms.value.filterNot { it.id == alarmId }
-        _alarms.value = updated
-        EthioAlarmScheduler.saveAlarms(getApplication(), updated)
-    }
-
-    // --- Admin Control Center Actions ---
-
-    fun recheckAdminAuthorization() {
-        viewModelScope.launch {
-            _isCheckingAdminAccess.value = true
-            val ok = repository.checkIsCurrentUserAdmin()
-            _isSuperAdminAuthorized.value = ok
-            _isCheckingAdminAccess.value = false
-            if (ok && _adminUnlocked.value) {
-                refreshAdminData()
+    fun generateSportClipGuide(course: VideoWorkoutCourse) {
+        _sportClipGuideState.value = UiState.Loading
+        viewModelScope.launch(vmExceptionHandler) {
+            try {
+                val guide = aiService.generateSportClipGuide(
+                    course.title,
+                    course.targetMuscle,
+                    course.goalCategory,
+                    _currentLanguage.value
+                )
+                _sportClipGuideState.value = UiState.Success(course.id to guide)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _sportClipGuideState.value = UiState.Error(e.localizedMessage ?: "Add your AI API key for form guides.")
             }
         }
     }
 
-    fun unlockAdmin(passcode: String): Boolean {
-        if (!_isSuperAdminAuthorized.value) return false
-        val ok = SecurityEncryptionHelper.verifyAdminPasscode(passcode)
-        if (ok) {
-            _adminUnlocked.value = true
-            refreshAdminData()
-        }
-        return ok
-    }
+    // ---- AI Trainer Chat ----
+    fun openTrainerChat() { _showTrainerChat.value = true }
+    fun dismissTrainerChat() { _showTrainerChat.value = false }
 
-    fun lockAdmin() {
-        _adminUnlocked.value = false
-        _lastGeneratedOtpResult.value = null
-    }
+    fun sendTrainerMessage(text: String) {
+        val q = text.trim()
+        if (q.isEmpty() || _isTrainerResponding.value) return
+        val userMsg = TrainerChatMessage("u_${System.currentTimeMillis()}", true, q)
+        val history = _trainerMessages.value
+        _trainerMessages.value = history + userMsg
+        _trainerError.value = null
+        _trainerStreamingText.value = ""
+        _isTrainerResponding.value = true
 
-    fun dismissLastOtpBanner() {
-        _lastGeneratedOtpResult.value = null
-    }
-
-    fun refreshAdminData() {
-        viewModelScope.launch {
-            if (!_isSuperAdminAuthorized.value) {
-                _adminUsersState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
-                _adminRequestsState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
-                _adminSponsorshipsState.value = UiState.Error("PERMISSION_DENIED: Restricted to Super-Admin.")
-                return@launch
-            }
-            _adminUsersState.value = UiState.Loading
-            _adminRequestsState.value = UiState.Loading
-            _adminSponsorshipsState.value = UiState.Loading
-            val usersRes = repository.adminFetchAllUsers()
-            val reqsRes = repository.adminFetchVerificationRequests()
-            val sponsorsRes = repository.adminFetchAllSponsorships()
-            _adminUsersState.value = usersRes.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.localizedMessage ?: "Admin access requires verified Admin Google account in Firestore.") }
-            )
-            _adminRequestsState.value = reqsRes.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.localizedMessage ?: "Failed to load verification requests.") }
-            )
-            _adminSponsorshipsState.value = sponsorsRes.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.localizedMessage ?: "Failed to load sponsorships.") }
-            )
-            if (usersRes.isSuccess || reqsRes.isSuccess || sponsorsRes.isSuccess) {
-                _adminLastSyncedMillis.value = System.currentTimeMillis()
+        viewModelScope.launch(vmExceptionHandler) {
+            try {
+                val consumed = _allMeals.value.filter { it.dateKey == dateKey }.sumOf { it.calories }
+                val reply = aiService.streamTrainerReply(
+                    historyMessages = history,
+                    userQuestion = q,
+                    profile = _profile.value,
+                    caloriesConsumedToday = consumed,
+                    language = _currentLanguage.value,
+                    onPartialText = { _trainerStreamingText.value = it }
+                )
+                _trainerMessages.value = _trainerMessages.value + TrainerChatMessage(
+                    id = "a_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = reply
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _trainerError.value = e.localizedMessage ?: "Add your AI API key in Profile -> AI API Key to chat."
+            } finally {
+                _trainerStreamingText.value = null
+                _isTrainerResponding.value = false
             }
         }
     }
 
+    // ---- API Token Modal ----
+    fun openApiTokenModal() {
+        _apiTokenStatusMessage.value = null
+        _showApiTokenModal.value = true
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            _aiTokenConfig.value = runCatching { ApiTokenManager.readConfig(appCtx) }.getOrDefault(AiTokenConfig())
+        }
+    }
+
+    fun dismissApiTokenModal() { _showApiTokenModal.value = false }
+
+    fun testAndSaveCustomApiKey(provider: CustomAiProvider, rawKey: String, preferCustom: Boolean) {
+        viewModelScope.launch(vmExceptionHandler) {
+            _isTestingApiToken.value = true
+            val res = ApiTokenManager.testAndResolveKey(provider, ApiTokenManager.sanitizeApiKey(rawKey))
+            _isTestingApiToken.value = false
+            res.onSuccess { (resolvedProvider, model) ->
+                withContext(Dispatchers.IO) {
+                    ApiTokenManager.saveCustomApiKey(appCtx, resolvedProvider, rawKey, model, preferCustom)
+                    _aiTokenConfig.value = ApiTokenManager.readConfig(appCtx)
+                }
+                _apiTokenStatusIsError.value = false
+                _apiTokenStatusMessage.value = "Connected & saved! ${resolvedProvider.displayName} ($model)"
+            }.onFailure { err ->
+                _apiTokenStatusIsError.value = true
+                _apiTokenStatusMessage.value = err.localizedMessage ?: "API key test failed."
+            }
+        }
+    }
+
+    fun saveCustomApiKeyWithoutTest(provider: CustomAiProvider, rawKey: String, preferCustom: Boolean) {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            val res = ApiTokenManager.saveKeyWithoutTest(appCtx, provider, rawKey, preferCustom)
+            _aiTokenConfig.value = ApiTokenManager.readConfig(appCtx)
+            res.onSuccess { (p, m) ->
+                _apiTokenStatusIsError.value = false
+                _apiTokenStatusMessage.value = "Saved ${p.displayName} key ($m)."
+            }.onFailure { err ->
+                _apiTokenStatusIsError.value = true
+                _apiTokenStatusMessage.value = err.localizedMessage ?: "Could not save key."
+            }
+        }
+    }
+
+    fun runApiTokenDiagnostics() {
+        viewModelScope.launch(vmExceptionHandler) {
+            _isTestingApiToken.value = true
+            val (ok, report) = ApiTokenManager.runDiagnostics(appCtx)
+            _aiTokenConfig.value = withContext(Dispatchers.IO) { ApiTokenManager.readConfig(appCtx) }
+            _isTestingApiToken.value = false
+            _apiTokenStatusIsError.value = !ok
+            _apiTokenStatusMessage.value = report
+        }
+    }
+
+    fun setPreferCustomApiKey(preferCustom: Boolean) {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            ApiTokenManager.setPreferCustomKey(appCtx, preferCustom)
+            _aiTokenConfig.value = ApiTokenManager.readConfig(appCtx)
+        }
+    }
+
+    fun clearCustomApiKey() {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            ApiTokenManager.clearCustomApiKey(appCtx)
+            _aiTokenConfig.value = ApiTokenManager.readConfig(appCtx)
+            _apiTokenStatusIsError.value = false
+            _apiTokenStatusMessage.value = "Saved API key removed."
+        }
+    }
+
+    fun saveAppCheckDebugToken(token: String) {
+        _apiTokenStatusIsError.value = false
+        _apiTokenStatusMessage.value = "Firebase is removed in this build; use a Gemini, ChatGPT, or Claude API key above."
+    }
+
+    fun clearAppCheckDebugToken() {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            ApiTokenManager.clearAppCheckDebugToken(appCtx)
+            _aiTokenConfig.value = ApiTokenManager.readConfig(appCtx)
+        }
+    }
+
+    // ---- Telebirr Upgrade & OTP ----
+    fun openUpgradeModal(tier: PlanTier = PlanTier.PREMIUM) {
+        _preselectedPlanTier.value = tier
+        _showUpgradeModal.value = true
+    }
+
+    fun dismissUpgradeModal() { _showUpgradeModal.value = false }
+
+    fun submitTelebirrVerification(
+        selectedTier: PlanTier,
+        billingCycle: BillingCycle,
+        receiptFileName: String?,
+        receiptMimeType: String?,
+        receiptSizeBytes: Long?,
+        receiptPreviewBase64: String?,
+        onSaved: () -> Unit
+    ) {
+        _isSubmittingPayment.value = true
+        val now = AppTimestamp.now()
+        val p = _profile.value
+        val req = VerificationRequest(
+            id = "req_${System.currentTimeMillis()}",
+            userId = currentUserId,
+            fullName = p.fullName,
+            username = p.username,
+            email = p.email,
+            phoneNumber = p.phoneNumber,
+            requestedPlanTier = selectedTier.wireValue,
+            requestedBillingCycle = billingCycle.wireValue,
+            amountEtb = EthioFitnessRules.priceEtbFor(selectedTier, billingCycle),
+            receiptFileName = receiptFileName,
+            receiptMimeType = receiptMimeType,
+            receiptSizeBytes = receiptSizeBytes,
+            receiptPreviewBase64 = receiptPreviewBase64,
+            status = "pending_verification",
+            createdAt = now,
+            updatedAt = now
+        )
+        val nextReqs = listOf(req) + _requests.value.filterNot { it.userId == currentUserId && it.status == "pending_verification" }
+        val nextProfile = p.copy(
+            subscriptionStatus = "pending_verification",
+            requestedPlanTier = selectedTier.wireValue,
+            requestedBillingCycle = billingCycle.wireValue,
+            lastVerificationRequestAt = now
+        )
+        _requests.value = nextReqs
+        _profile.value = nextProfile
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveRequests(appCtx, nextReqs)
+            LocalFitnessStore.saveProfile(appCtx, nextProfile)
+        }
+        _isSubmittingPayment.value = false
+        _showUpgradeModal.value = false
+        _actionMessage.value = "Receipt saved for Admin review!"
+        onSaved()
+    }
+
+    fun redeemOneTimeOtp(code: String) {
+        val clean = code.trim().uppercase()
+        val p = _profile.value
+        if (clean.isEmpty()) return
+        _isRedeemingOtp.value = true
+        if (p.pendingOtpCode?.equals(clean, ignoreCase = true) == true && p.pendingOtpUsed == false) {
+            val tier = PlanTier.fromRaw(p.pendingOtpPlanTier)
+            val cycle = BillingCycle.fromRaw(p.pendingOtpBillingCycle)
+            val startMs = System.currentTimeMillis()
+            val endMs = startMs + cycle.days * 86_400_000L
+            val next = p.copy(
+                planTier = tier.wireValue,
+                billingCycle = cycle.wireValue,
+                subscriptionStatus = "active",
+                subscriptionStartDate = AppTimestamp.fromMillis(startMs),
+                subscriptionEndDate = AppTimestamp.fromMillis(endMs),
+                pendingOtpUsed = true,
+                redeemedOtpCode = clean
+            )
+            _profile.value = next
+            saveProfileAsync(next)
+            _actionMessage.value = "${tier.label} activated for ${cycle.days} days!"
+        } else {
+            _actionMessage.value = "Invalid or already used OTP code."
+        }
+        _isRedeemingOtp.value = false
+    }
+
+    // ---- Sponsorships ----
     fun submitSponsorship(
         businessName: String,
         headline: String,
@@ -1153,28 +969,119 @@ class EthioFitnessViewModel(
         receiptPreviewBase64: String?,
         onSaved: () -> Unit
     ) {
-        viewModelScope.launch {
-            _isSubmittingSponsor.value = true
-            val res = repository.submitSponsorshipRequest(
-                businessName = businessName,
-                headline = headline,
-                description = description,
-                address = address,
-                contactPhone = contactPhone,
-                websiteUrl = websiteUrl,
-                receiptFileName = receiptFileName,
-                receiptMimeType = receiptMimeType,
-                receiptSizeBytes = receiptSizeBytes,
-                receiptPreviewBase64 = receiptPreviewBase64
-            )
-            _isSubmittingSponsor.value = false
-            res.onSuccess {
-                _actionMessage.value = "Ad request submitted! Share receipt to @Ethiofitnesset for verification."
-                onSaved()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Could not submit sponsorship request."
+        _isSubmittingSponsor.value = true
+        val now = AppTimestamp.now()
+        val sp = Sponsorship(
+            id = "sp_${System.currentTimeMillis()}",
+            ownerUserId = currentUserId,
+            businessName = businessName.trim(),
+            headline = headline.trim(),
+            description = description.trim(),
+            address = address.trim(),
+            contactPhone = contactPhone.trim(),
+            websiteUrl = websiteUrl.trim(),
+            amountEtb = EthioFitnessRules.SPONSORSHIP_PRICE_ETB,
+            receiptFileName = receiptFileName,
+            receiptMimeType = receiptMimeType,
+            receiptSizeBytes = receiptSizeBytes,
+            receiptPreviewBase64 = receiptPreviewBase64,
+            status = "pending",
+            createdAt = now,
+            updatedAt = now
+        )
+        val next = listOf(sp) + _sponsorships.value
+        _sponsorships.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveSponsors(appCtx, next)
+        }
+        _isSubmittingSponsor.value = false
+        _actionMessage.value = "Sponsorship submitted for Admin verification!"
+        onSaved()
+    }
+
+    // ---- Super-Admin Desk (owner passcode gated) ----
+    fun unlockAdmin(passcode: String): Boolean {
+        return if (SecurityEncryptionHelper.verifyAdminPasscode(passcode)) {
+            _adminUnlocked.value = true
+            _adminLastSyncedMillis.value = System.currentTimeMillis()
+            _actionMessage.value = "Admin Desk unlocked."
+            true
+        } else {
+            _actionMessage.value = "Incorrect Admin passcode."
+            false
+        }
+    }
+
+    fun lockAdmin() { _adminUnlocked.value = false }
+    fun refreshAdminData() { _adminLastSyncedMillis.value = System.currentTimeMillis() }
+    fun dismissLastOtpBanner() { _lastGeneratedOtpResult.value = null }
+
+    fun adminActivateSubscription(uid: String, name: String, tier: PlanTier, cycle: BillingCycle) {
+        val startMs = System.currentTimeMillis()
+        val endMs = startMs + cycle.days * 86_400_000L
+        val nextProfile = _profile.value.copy(
+            planTier = tier.wireValue,
+            billingCycle = cycle.wireValue,
+            subscriptionStatus = "active",
+            subscriptionStartDate = AppTimestamp.fromMillis(startMs),
+            subscriptionEndDate = AppTimestamp.fromMillis(endMs)
+        )
+        val nextReqs = _requests.value.map {
+            if (it.userId == uid && it.status == "pending_verification") it.copy(status = "approved") else it
+        }
+        _profile.value = nextProfile
+        _requests.value = nextReqs
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveProfile(appCtx, nextProfile)
+            LocalFitnessStore.saveRequests(appCtx, nextReqs)
+        }
+        _actionMessage.value = "Activated ${tier.label} for $name."
+    }
+
+    fun adminRejectVerification(uid: String, name: String) {
+        val nextProfile = _profile.value.copy(subscriptionStatus = "free")
+        val nextReqs = _requests.value.map {
+            if (it.userId == uid && it.status == "pending_verification") it.copy(status = "rejected") else it
+        }
+        _profile.value = nextProfile
+        _requests.value = nextReqs
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveProfile(appCtx, nextProfile)
+            LocalFitnessStore.saveRequests(appCtx, nextReqs)
+        }
+        _actionMessage.value = "Rejected request for $name."
+    }
+
+    fun adminGenerateOtp(uid: String, name: String, tier: PlanTier, cycle: BillingCycle) {
+        val otp = SecurityEncryptionHelper.generateOneTimeOtpCode()
+        val nextProfile = _profile.value.copy(
+            pendingOtpCode = otp,
+            pendingOtpPlanTier = tier.wireValue,
+            pendingOtpBillingCycle = cycle.wireValue,
+            pendingOtpUsed = false,
+            pendingOtpCreatedAt = AppTimestamp.now()
+        )
+        _profile.value = nextProfile
+        _lastGeneratedOtpResult.value = name to otp
+        saveProfileAsync(nextProfile)
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            runCatching {
+                EthioNotificationHelper.showOtpReadyNotification(appCtx, "${tier.label} (${cycle.label})", otp)
             }
         }
+    }
+
+    fun adminLoadUserActivity(uid: String) {
+        val meals = _allMeals.value
+        val workouts = _allWorkouts.value
+        val summary = AdminUserActivitySummary(
+            mealCount = meals.size,
+            workoutCount = workouts.size,
+            completedWorkouts = workouts.count { it.completed },
+            latestMealName = meals.firstOrNull()?.foodName,
+            latestWorkoutTitle = workouts.firstOrNull()?.routineTitle
+        )
+        _adminUserActivitySummaries.value = _adminUserActivitySummaries.value + (uid to summary)
     }
 
     fun adminAddSponsorship(
@@ -1184,141 +1091,366 @@ class EthioFitnessViewModel(
         address: String,
         contactPhone: String,
         websiteUrl: String,
-        amountEtb: Int = EthioFitnessRules.SPONSORSHIP_PRICE_ETB,
-        onSaved: () -> Unit = {}
+        amountEtb: Int,
+        onSaved: () -> Unit
     ) {
-        viewModelScope.launch {
-            _isAdminBusy.value = true
-            val res = repository.adminCreateApprovedSponsorship(
-                businessName = businessName,
-                headline = headline,
-                description = description,
-                address = address,
-                contactPhone = contactPhone,
-                websiteUrl = websiteUrl,
-                amountEtb = amountEtb
+        val now = AppTimestamp.now()
+        val sp = Sponsorship(
+            id = "sp_${System.currentTimeMillis()}",
+            ownerUserId = currentUserId,
+            businessName = businessName.trim(),
+            headline = headline.trim(),
+            description = description.trim(),
+            address = address.trim(),
+            contactPhone = contactPhone.trim(),
+            websiteUrl = websiteUrl.trim(),
+            amountEtb = amountEtb,
+            status = "approved",
+            createdAt = now,
+            updatedAt = now
+        )
+        val next = listOf(sp) + _sponsorships.value
+        _sponsorships.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveSponsors(appCtx, next)
+        }
+        _actionMessage.value = "Sponsor added & live!"
+        onSaved()
+    }
+
+    fun adminSetSponsorshipStatus(id: String, name: String, status: String) {
+        val next = _sponsorships.value.map { if (it.id == id) it.copy(status = status, updatedAt = AppTimestamp.now()) else it }
+        _sponsorships.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveSponsors(appCtx, next)
+        }
+        _actionMessage.value = "$name marked $status."
+    }
+
+    fun adminDeleteSponsorship(id: String, name: String) {
+        val next = _sponsorships.value.filterNot { it.id == id }
+        _sponsorships.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            LocalFitnessStore.saveSponsors(appCtx, next)
+        }
+        recordAudit(AuditCategory.ADMIN, "Removed Sponsor", name)
+        _actionMessage.value = "Removed sponsor $name."
+    }
+
+    // ---- Audit Logs, RBAC & System Health ----
+    fun recordAudit(
+        category: AuditCategory,
+        action: String,
+        details: String,
+        outcome: AuditOutcome = AuditOutcome.SUCCESS
+    ) {
+        val actor = _profile.value.fullName.ifBlank { "Owner" }
+        val role = _activeRole.value
+        val current = _auditLogs.value
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            val next = AuditLogAndRbacManager.appendLog(appCtx, current, actor, role, category, action, details, outcome)
+            _auditLogs.value = next
+        }
+    }
+
+    fun setActiveRole(role: RbacRole) {
+        _activeRole.value = role
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            AuditLogAndRbacManager.saveActiveRole(appCtx, role)
+        }
+        recordAudit(AuditCategory.ADMIN, "Role Switched", "Active role set to ${role.label}")
+        _actionMessage.value = "Active role preview: ${role.label}"
+    }
+
+    fun addTeamMember(name: String, email: String, role: RbacRole) {
+        val cleanName = name.trim()
+        val cleanEmail = email.trim().lowercase()
+        if (cleanName.length < 2 || !cleanEmail.contains("@")) {
+            _actionMessage.value = "Enter a valid member name and email."
+            return
+        }
+        val member = TeamMember(
+            id = "tm_${System.currentTimeMillis()}",
+            name = cleanName,
+            email = cleanEmail,
+            role = role
+        )
+        val next = _teamMembers.value + member
+        _teamMembers.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            AuditLogAndRbacManager.saveTeamMembers(appCtx, next)
+        }
+        recordAudit(AuditCategory.ADMIN, "Added Team Member", "$cleanName (${role.label})")
+        _actionMessage.value = "Added $cleanName as ${role.label}."
+    }
+
+    fun updateTeamMemberRole(memberId: String, newRole: RbacRole) {
+        val next = _teamMembers.value.map { if (it.id == memberId) it.copy(role = newRole) else it }
+        _teamMembers.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            AuditLogAndRbacManager.saveTeamMembers(appCtx, next)
+        }
+        recordAudit(AuditCategory.ADMIN, "Updated Role", "Member role changed to ${newRole.label}")
+    }
+
+    fun removeTeamMember(memberId: String) {
+        val next = _teamMembers.value.filterNot { it.id == memberId }
+        _teamMembers.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            AuditLogAndRbacManager.saveTeamMembers(appCtx, next)
+        }
+        recordAudit(AuditCategory.ADMIN, "Removed Team Member", memberId)
+    }
+
+    fun refreshSystemHealth() {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            val total = _allMeals.value.size + _allWorkouts.value.size + _requests.value.size + _sponsorships.value.size
+            _systemHealth.value = SyncAndBackupManager.collectSystemHealth(appCtx, total)
+        }
+    }
+
+    // ---- Biometric App Lock & TOTP MFA ----
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        _biometricLockEnabled.value = enabled
+        BiometricAuthHelper.setLockEnabled(appCtx, enabled)
+        if (!enabled) _appUnlocked.value = true
+        recordAudit(AuditCategory.SECURITY, "Biometric Lock", if (enabled) "Enabled" else "Disabled")
+        _actionMessage.value = if (enabled) "Biometric vault lock enabled." else "Biometric vault lock disabled."
+    }
+
+    fun markAppUnlocked() {
+        _appUnlocked.value = true
+        recordAudit(AuditCategory.SECURITY, "Vault Unlocked", "Verified via Biometric or MFA")
+    }
+
+    fun lockAppNow() {
+        if (_biometricLockEnabled.value || _mfaState.value.enabled) {
+            _appUnlocked.value = false
+        }
+    }
+
+    fun enableTotpMfa(secretBase32: String, confirmationCode: String): Boolean {
+        if (!TotpMfaManager.verifyCode(secretBase32, confirmationCode)) {
+            _actionMessage.value = "Incorrect 6-digit code. Check your authenticator app."
+            return false
+        }
+        val label = _profile.value.email.ifBlank { _profile.value.username }
+        val codes = TotpMfaManager.enableMfa(appCtx, label, secretBase32)
+        _mfaState.value = TotpMfaManager.loadState(appCtx)
+        _latestRecoveryCodes.value = codes
+        recordAudit(AuditCategory.SECURITY, "MFA Enabled", "TOTP 2FA enabled with 8 recovery codes")
+        _actionMessage.value = "2FA enabled! Save your 8 recovery codes."
+        return true
+    }
+
+    fun verifyMfaUnlock(code: String): Boolean {
+        val ok = TotpMfaManager.verifyActiveMfaOrRecovery(appCtx, code)
+        if (ok) {
+            _mfaState.value = TotpMfaManager.loadState(appCtx)
+            _appUnlocked.value = true
+            recordAudit(AuditCategory.SECURITY, "MFA Unlock", "Access granted with TOTP/recovery code")
+        } else {
+            recordAudit(AuditCategory.SECURITY, "MFA Failed", "Invalid code attempt", AuditOutcome.WARNING)
+        }
+        return ok
+    }
+
+    fun disableTotpMfa() {
+        TotpMfaManager.disableMfa(appCtx)
+        _mfaState.value = MfaState()
+        _latestRecoveryCodes.value = emptyList()
+        recordAudit(AuditCategory.SECURITY, "MFA Disabled", "TOTP 2FA turned off", AuditOutcome.WARNING)
+        _actionMessage.value = "Two-factor authentication disabled."
+    }
+
+    fun dismissRecoveryCodes() {
+        _latestRecoveryCodes.value = emptyList()
+    }
+
+    // ---- Encrypted Cloud/SAF Backup & HTTPS Sync ----
+    fun buildEncryptedBackupEnvelope(passphrase: String): Result<String> = runCatching {
+        val plain = DataExportManager.buildFullArchiveJson(
+            profile = _profile.value,
+            meals = _allMeals.value,
+            workouts = _allWorkouts.value,
+            auditLogs = _auditLogs.value,
+            teamMembers = _teamMembers.value,
+            heartRates = _heartRateHistory.value
+        )
+        val envelope = SecurityEncryptionHelper.encryptBackup(plain, passphrase)
+        recordAudit(AuditCategory.SYNC, "Encrypted Backup Created", "${envelope.length / 1024} KB AES-256-GCM")
+        envelope
+    }
+
+    fun restoreFromEncryptedBackup(envelope: String, passphrase: String) {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            val res = runCatching { SecurityEncryptionHelper.decryptBackup(envelope, passphrase) }
+            res.onSuccess { json ->
+                runCatching {
+                    val root = org.json.JSONObject(json)
+                    val pObj = root.optJSONObject("profile")
+                    if (pObj != null) {
+                        val updated = _profile.value.copy(
+                            fullName = pObj.optString("fullName", _profile.value.fullName),
+                            username = pObj.optString("username", _profile.value.username),
+                            weightKg = pObj.optDouble("weightKg", _profile.value.weightKg),
+                            heightCm = pObj.optDouble("heightCm", _profile.value.heightCm),
+                            fitnessGoal = pObj.optString("fitnessGoal", _profile.value.fitnessGoal),
+                            dailyCalorieGoal = pObj.optInt("dailyCalorieGoal", _profile.value.dailyCalorieGoal),
+                            workoutStreak = pObj.optInt("workoutStreak", _profile.value.workoutStreak)
+                        )
+                        _profile.value = updated
+                        LocalFitnessStore.saveProfile(appCtx, updated)
+                    }
+                    refreshWidgetSnapshot()
+                    recordAudit(AuditCategory.SYNC, "Backup Restored", "Decrypted AES-256-GCM archive")
+                    _actionMessage.value = "Encrypted backup restored successfully!"
+                }.onFailure { err ->
+                    recordAudit(AuditCategory.SYNC, "Backup Parse Failed", err.message ?: "Error", AuditOutcome.ERROR)
+                    _actionMessage.value = "Backup file is invalid: ${err.localizedMessage}"
+                }
+            }.onFailure { err ->
+                recordAudit(AuditCategory.SYNC, "Backup Decrypt Failed", "Wrong passphrase or tampered file", AuditOutcome.ERROR)
+                _actionMessage.value = "Decryption failed. Check your passphrase."
+            }
+        }
+    }
+
+    fun saveSyncConfiguration(serverUrl: String, bearerToken: String, autoSync: Boolean) {
+        val cleanUrl = serverUrl.trim()
+        if (cleanUrl.isNotEmpty()) {
+            val valid = SyncAndBackupManager.validateSyncEndpoint(cleanUrl)
+            if (valid.isFailure) {
+                _actionMessage.value = valid.exceptionOrNull()?.message ?: "Invalid HTTPS endpoint."
+                return
+            }
+        }
+        val next = _syncConfig.value.copy(
+            serverUrl = cleanUrl,
+            bearerToken = bearerToken.trim(),
+            autoSyncEnabled = autoSync && cleanUrl.isNotEmpty(),
+            lastStatus = if (cleanUrl.isEmpty()) SyncStatus.LOCAL_ONLY else SyncStatus.IDLE,
+            lastError = null
+        )
+        _syncConfig.value = next
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            SyncAndBackupManager.saveConfig(appCtx, next)
+            EncryptedSyncWorker.schedulePeriodic(appCtx, next.autoSyncEnabled)
+        }
+        recordAudit(AuditCategory.SYNC, "Sync Config Saved", if (cleanUrl.isEmpty()) "Local vault only" else "HTTPS endpoint configured")
+        _actionMessage.value = if (cleanUrl.isEmpty()) "Using encrypted local vault only." else "HTTPS sync settings saved!"
+    }
+
+    fun triggerSyncNow() {
+        val cfg = _syncConfig.value
+        if (cfg.serverUrl.isBlank()) {
+            _actionMessage.value = "Configure an HTTPS sync endpoint first, or export an encrypted backup."
+            return
+        }
+        if (_isSyncingNow.value) return
+        _isSyncingNow.value = true
+        _syncConfig.value = cfg.copy(lastStatus = SyncStatus.SYNCING)
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            val json = DataExportManager.buildFullArchiveJson(
+                _profile.value,
+                _allMeals.value,
+                _allWorkouts.value,
+                _auditLogs.value,
+                _teamMembers.value,
+                _heartRateHistory.value
             )
-            _isAdminBusy.value = false
-            res.onSuccess {
-                _actionMessage.value = "Published verified sponsor: $businessName ($amountEtb ETB)"
-                onSaved()
-                refreshAdminData()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to add sponsor."
+            val updated = SyncAndBackupManager.performEncryptedHttpsSync(appCtx, json, cfg)
+            _syncConfig.value = updated
+            _isSyncingNow.value = false
+            refreshSystemHealth()
+            recordAudit(
+                AuditCategory.SYNC,
+                if (updated.lastStatus == SyncStatus.OK) "Encrypted Sync OK" else "Sync Error",
+                updated.lastError ?: "${updated.lastBytesUploaded} B in ${updated.lastLatencyMs} ms",
+                if (updated.lastStatus == SyncStatus.OK) AuditOutcome.SUCCESS else AuditOutcome.ERROR
+            )
+            _actionMessage.value = if (updated.lastStatus == SyncStatus.OK) {
+                "Synced encrypted vault (${updated.lastLatencyMs} ms)"
+            } else {
+                "Sync error: ${updated.lastError}"
             }
         }
     }
 
-    fun adminSetSponsorshipStatus(sponsorId: String, businessName: String, newStatus: String) {
-        viewModelScope.launch {
-            _isAdminBusy.value = true
-            val res = repository.adminUpdateSponsorshipStatus(sponsorId, newStatus)
-            _isAdminBusy.value = false
-            res.onSuccess {
-                _actionMessage.value = "Updated $businessName status to $newStatus."
-                refreshAdminData()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to update sponsor status."
-            }
+    fun triggerTestSyncErrorAlert() {
+        viewModelScope.launch(Dispatchers.IO + vmExceptionHandler) {
+            EthioNotificationHelper.showSyncErrorNotification(
+                appCtx,
+                "Test Sync Alert (EthioFitness)",
+                "Push alerts for critical sync errors are working on this device."
+            )
         }
+        recordAudit(AuditCategory.SYNC, "Test Alert Sent", "Sync error notification verified")
+        _actionMessage.value = "Test sync error notification sent!"
     }
 
-    fun adminDeleteSponsorship(sponsorId: String, businessName: String) {
-        viewModelScope.launch {
-            _isAdminBusy.value = true
-            val res = repository.adminDeleteSponsorship(sponsorId)
-            _isAdminBusy.value = false
-            res.onSuccess {
-                _actionMessage.value = "Deleted sponsor $businessName."
-                refreshAdminData()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to delete sponsor."
-            }
-        }
+    // ---- Exports (PDF / CSV / JSON) ----
+    fun buildCsvExport(scope: String): String = when (scope) {
+        "meals" -> DataExportManager.buildMealsCsv(_allMeals.value)
+        "workouts" -> DataExportManager.buildWorkoutsCsv(_allWorkouts.value)
+        "audit" -> DataExportManager.buildAuditLogsCsv(_auditLogs.value)
+        else -> DataExportManager.buildAllDataCsv(
+            _profile.value, _allMeals.value, _allWorkouts.value, _auditLogs.value, _heartRateHistory.value
+        )
     }
 
-    fun adminActivateSubscription(
-        targetUserId: String,
-        targetName: String,
-        planTier: PlanTier,
-        billingCycle: BillingCycle
-    ) {
-        viewModelScope.launch {
-            _isAdminBusy.value = true
-            val res = repository.adminActivateUserSubscription(targetUserId, planTier, billingCycle)
-            _isAdminBusy.value = false
-            res.onSuccess {
-                _actionMessage.value = "Approved & activated ${planTier.label} (${billingCycle.label}) for $targetName!"
-                refreshAdminData()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to activate subscription."
-            }
-        }
+    fun buildJsonExport(): String = DataExportManager.buildFullArchiveJson(
+        _profile.value, _allMeals.value, _allWorkouts.value, _auditLogs.value, _teamMembers.value, _heartRateHistory.value
+    )
+
+    fun generatePdfReportFile() = DataExportManager.generatePdfReportFile(
+        appCtx, _profile.value, _allMeals.value, _allWorkouts.value, _auditLogs.value, _heartRateHistory.value
+    )
+
+    // ---- Smartwatch BLE ----
+    fun watchRequiredPermissions(): Array<String> = watchManager.requiredPermissions()
+    fun hasWatchPermissions(): Boolean = watchManager.hasPermissions()
+    fun startSmartwatchScan() {
+        watchManager.startScan()
+        recordAudit(AuditCategory.WATCH, "BLE Scan Started", "Scanning nearby smartwatches")
+    }
+    fun stopSmartwatchScan() = watchManager.stopScan()
+    fun connectSmartwatch(device: DiscoveredSmartwatch) {
+        watchManager.connect(device)
+        recordAudit(AuditCategory.WATCH, "Watch Connect", "${device.name} (${device.brandHint})")
+    }
+    fun disconnectSmartwatch() {
+        watchManager.disconnect()
+        recordAudit(AuditCategory.WATCH, "Watch Disconnected", "BLE session closed")
     }
 
-    fun adminRejectVerification(
-        targetUserId: String,
-        targetName: String
-    ) {
-        viewModelScope.launch {
-            _isAdminBusy.value = true
-            val res = repository.adminRejectVerificationRequest(targetUserId)
-            _isAdminBusy.value = false
-            res.onSuccess {
-                _actionMessage.value = "Rejected Telebirr request for $targetName."
-                refreshAdminData()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to reject transaction."
-            }
+    private fun refreshWidgetSnapshot() {
+        val p = _profile.value
+        val kcalToday = _allMeals.value.filter { it.dateKey == dateKey }.sumOf { it.calories }
+        val waterToday = if (p.waterDateKey == dateKey) p.waterGlassesToday else 0
+        val latestHr = _heartRateHistory.value.firstOrNull()?.bpm
+        val badge = when (_syncConfig.value.lastStatus) {
+            SyncStatus.OK -> "SYNCED"
+            SyncStatus.ERROR -> "ERR!"
+            else -> "AES-256"
         }
+        EthioFitnessWidgetProvider.saveSnapshotAndRefresh(
+            context = appCtx,
+            caloriesToday = kcalToday,
+            calorieGoal = p.dailyCalorieGoal,
+            waterToday = waterToday,
+            workoutStreak = p.workoutStreak,
+            latestHeartRateBpm = latestHr,
+            syncBadge = badge
+        )
     }
 
-    fun adminGenerateOtp(
-        targetUserId: String,
-        targetName: String,
-        planTier: PlanTier,
-        billingCycle: BillingCycle
-    ) {
-        viewModelScope.launch {
-            _isAdminBusy.value = true
-            val res = repository.adminGenerateOtpForUser(targetUserId, planTier, billingCycle)
-            _isAdminBusy.value = false
-            res.onSuccess { otp ->
-                _lastGeneratedOtpResult.value = targetName to otp
-                _actionMessage.value = "Generated 1-time OTP $otp for $targetName"
-                refreshAdminData()
-            }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to generate OTP."
-            }
-        }
+    override fun onCleared() {
+        watchManager.release()
+        super.onCleared()
     }
 
-    fun adminLoadUserActivity(targetUserId: String) {
-        viewModelScope.launch {
-            repository.adminFetchUserActivitySummary(targetUserId)
-                .onSuccess { summary ->
-                    _adminUserActivitySummaries.value = _adminUserActivitySummaries.value + (targetUserId to summary)
-                }
-                .onFailure { err ->
-                    _actionMessage.value = err.localizedMessage ?: "Could not load user activity logs."
-                }
-        }
-    }
-
-    private fun <T> Flow<T>.toUiStateFlow(fallbackMessage: String): Flow<UiState<T>> =
-        this.map<T, UiState<T>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, fallbackMessage, rootError)
-                emit(UiState.Error(rootError.message ?: fallbackMessage))
-            }
-
-    private companion object {
-        const val TAG = "EthioFitnessVM"
-        const val STOP_TIMEOUT_MILLIS = 5000L
+    companion object {
+        private const val TAG = "EthioFitnessVM"
     }
 }

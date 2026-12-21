@@ -3,4 +3,7 @@
     <cache-path
         name="shared_receipts"
         path="shared_receipts/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
 </paths>

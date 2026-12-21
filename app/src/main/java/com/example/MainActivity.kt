@@ -2,32 +2,28 @@ package com.example
 
 import android.app.Application
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -37,10 +33,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,23 +42,17 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,7 +61,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -83,30 +69,22 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.auth.AuthScreen
-import com.example.auth.signOut
-import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.core.BiometricAuthHelper
 import com.example.core.CrashRecoveryManager
+import com.example.core.DataExportManager
 import com.example.core.EthioFitnessRules
 import com.example.core.EthioHaptics
 import com.example.core.EthioNotificationHelper
 import com.example.core.EthioStrings
-import com.example.core.LanguagePreferences
 import com.example.core.ThemePreferences
-import com.example.data.EthioFitnessRepository
-import com.example.data.FirebaseConnectionManager
-import com.example.data.FirebaseConnectionStatus
-import com.example.data.GeminiFoodAndWorkoutService
-import com.example.model.EffectiveSubscriptionInfo
 import com.example.model.MealBudgetTier
 import com.example.model.PlanTier
 import com.example.model.SubscriptionStatus
-import com.example.model.UiState
-import com.example.model.UserProfile
 import com.example.ui.EthioFitnessViewModel
 import com.example.ui.components.AiApiTokenModal
 import com.example.ui.components.AppTopBrandBar
+import com.example.ui.components.BiometricLockGateScreen
 import com.example.ui.components.BusinessProposalVaultModal
 import com.example.ui.components.MedicalConditionModal
 import com.example.ui.components.SponsorSubmissionModal
@@ -114,21 +92,24 @@ import com.example.ui.components.TelebirrUpgradeModal
 import com.example.ui.components.TrainerChatModal
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FoodScannerScreen
-import com.example.ui.screens.LocalGuestAppShell
-import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileAndSubscriptionScreen
+import com.example.ui.screens.SecurityAndSyncCenterScreen
+import com.example.ui.screens.SmartwatchConnectScreen
 import com.example.ui.screens.SuperAdminDashboardScreen
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.EthioFitnessTheme
-import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_SCANNER = "scanner"
 const val ROUTE_WORKOUTS = "workouts"
 const val ROUTE_PROFILE = "profile"
 const val ROUTE_SUPER_ADMIN = "super_admin"
+const val ROUTE_SECURITY_CENTER = "security_center"
+const val ROUTE_SMARTWATCH = "smartwatch"
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -138,7 +119,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeMode by remember {
                 mutableStateOf(
-                    runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
+                    runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.SYSTEM)
                 )
             }
             val systemDark = isSystemInDarkTheme()
@@ -148,351 +129,28 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.SYSTEM -> systemDark
             }
 
-            // Perform non-blocking house-keeping off the main thread after Frame 1.
             LaunchedEffect(Unit) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     runCatching { CrashRecoveryManager.clearLegacyCrashState(applicationContext) }
                     runCatching { EthioNotificationHelper.ensureChannels(applicationContext) }
                 }
             }
 
             EthioFitnessTheme(darkTheme = darkTheme) {
-                AppNavigation(
+                val app = LocalContext.current.applicationContext as Application
+                val vm: EthioFitnessViewModel = viewModel(
+                    factory = viewModelFactory {
+                        initializer { EthioFitnessViewModel(app) }
+                    }
+                )
+                EthioFitnessMainShell(
+                    activity = this,
+                    viewModel = vm,
                     themeMode = themeMode,
                     onThemeModeSelected = { nextMode ->
                         themeMode = nextMode
                         runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
                     }
-                )
-            }
-        }
-    }
-
-    override fun onNewIntent(intent: android.content.Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-    }
-}
-
-@Composable
-fun AppNavigation(
-    themeMode: AppThemeMode = AppThemeMode.DARK,
-    onThemeModeSelected: (AppThemeMode) -> Unit = {},
-    initialNoFirebaseMode: Boolean = false
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var useLocalNoFirebaseMode by remember(initialNoFirebaseMode) {
-        mutableStateOf(initialNoFirebaseMode)
-    }
-    var forcedAuthScreen by remember { mutableStateOf(false) }
-    var retryConnectToken by remember { mutableIntStateOf(0) }
-
-    var firebaseAuth by remember { mutableStateOf<FirebaseAuth?>(null) }
-    var isConnectingFirebase by remember(retryConnectToken, useLocalNoFirebaseMode) {
-        mutableStateOf(!useLocalNoFirebaseMode)
-    }
-    var firebaseInitFailedReason by remember(retryConnectToken, useLocalNoFirebaseMode) {
-        mutableStateOf<String?>(null)
-    }
-
-    // Initialize Firebase completely off the main thread with a 4-second timeout
-    // so Frame 1 renders immediately and slow/missing Play Services can never crash or ANR startup.
-    LaunchedEffect(context, retryConnectToken, useLocalNoFirebaseMode) {
-        if (useLocalNoFirebaseMode) {
-            isConnectingFirebase = false
-            firebaseAuth = null
-            return@LaunchedEffect
-        }
-        isConnectingFirebase = true
-        firebaseInitFailedReason = null
-        val appCtx = context.applicationContext ?: context
-        val authResult = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (FirebaseConnectionManager.ensureConnected(appCtx)) {
-                    FirebaseConnectionManager.getAuthOrNull(appCtx)
-                } else {
-                    null
-                }
-            }
-        }
-        firebaseAuth = authResult
-        if (authResult == null) {
-            val statusReason = (FirebaseConnectionManager.status.value as? FirebaseConnectionStatus.Unavailable)?.reason
-            firebaseInitFailedReason = statusReason ?: "Firebase connection timed out on this device."
-        }
-        isConnectingFirebase = false
-    }
-
-    var currentUser by remember(firebaseAuth) {
-        mutableStateOf(runCatching { firebaseAuth?.currentUser }.getOrNull())
-    }
-    var guestLanguage by remember {
-        mutableStateOf(runCatching { LanguagePreferences.loadLanguage(context) }.getOrDefault(AppLanguage.EN))
-    }
-
-    DisposableEffect(firebaseAuth) {
-        val auth = firebaseAuth
-        if (auth == null) {
-            onDispose { }
-        } else {
-            val listener = FirebaseAuth.AuthStateListener { nextAuth ->
-                currentUser = runCatching { nextAuth.currentUser }.getOrNull()
-            }
-            runCatching { auth.addAuthStateListener(listener) }
-            onDispose { runCatching { auth.removeAuthStateListener(listener) } }
-        }
-    }
-
-    val user = currentUser
-    val app = context.applicationContext as? Application
-    val unavailableReason = firebaseInitFailedReason
-        ?: (FirebaseConnectionManager.status.value as? FirebaseConnectionStatus.Unavailable)?.reason
-
-    val requestFirebaseSignIn: () -> Unit = {
-        FirebaseConnectionManager.resetAndRetry(context)
-        useLocalNoFirebaseMode = false
-        forcedAuthScreen = true
-        retryConnectToken += 1
-    }
-
-    val enterLocalMode: () -> Unit = {
-        forcedAuthScreen = false
-        useLocalNoFirebaseMode = true
-    }
-
-    if (useLocalNoFirebaseMode || app == null || (!isConnectingFirebase && firebaseAuth == null && !forcedAuthScreen)) {
-        LocalGuestAppShell(
-            firebaseUnavailableReason = unavailableReason,
-            themeMode = themeMode,
-            onThemeModeSelected = onThemeModeSelected,
-            currentLanguage = guestLanguage,
-            onLanguageSelected = { lang ->
-                guestLanguage = lang
-                runCatching { LanguagePreferences.saveLanguage(context, lang) }
-            },
-            onRequestFirebaseSignIn = requestFirebaseSignIn
-        )
-        return
-    }
-
-    if (firebaseAuth == null || user == null) {
-        val strings = EthioStrings.forLanguage(guestLanguage)
-        AuthScreen(
-            currentLanguage = guestLanguage,
-            strings = strings,
-            onLanguageSelected = { lang ->
-                guestLanguage = lang
-                runCatching { LanguagePreferences.saveLanguage(context, lang) }
-            },
-            onAuthSuccess = {
-                forcedAuthScreen = false
-                useLocalNoFirebaseMode = false
-                currentUser = runCatching {
-                    FirebaseConnectionManager.getAuthOrNull(context)?.currentUser
-                }.getOrNull()
-            },
-            onContinueWithoutFirebase = enterLocalMode,
-            firebaseUnavailableReason = if (!isConnectingFirebase && firebaseAuth == null) {
-                unavailableReason ?: "Firebase could not initialize on this device."
-            } else {
-                unavailableReason
-            },
-            isConnectingFirebase = isConnectingFirebase
-        )
-    } else {
-        val uid = user.uid
-        val activeAuth = firebaseAuth
-        key(uid) {
-            val repositoryResult = remember(app, uid) {
-                runCatching { EthioFitnessRepository(app) }
-            }
-            val repository = repositoryResult.getOrNull()
-            if (repository == null) {
-                LocalGuestAppShell(
-                    firebaseUnavailableReason = repositoryResult.exceptionOrNull()?.localizedMessage
-                        ?: "Firestore could not initialize on this device.",
-                    themeMode = themeMode,
-                    onThemeModeSelected = onThemeModeSelected,
-                    currentLanguage = guestLanguage,
-                    onLanguageSelected = { lang ->
-                        guestLanguage = lang
-                        runCatching { LanguagePreferences.saveLanguage(context, lang) }
-                    },
-                    onRequestFirebaseSignIn = requestFirebaseSignIn
-                )
-            } else {
-                val viewModel: EthioFitnessViewModel = viewModel(
-                    key = uid,
-                    factory = viewModelFactory {
-                        initializer {
-                            EthioFitnessViewModel(
-                                application = app,
-                                repository = repository,
-                                aiService = GeminiFoodAndWorkoutService(app),
-                                currentUserId = uid,
-                                userEmail = user.email.orEmpty(),
-                                initialDisplayName = user.displayName.orEmpty()
-                            )
-                        }
-                    }
-                )
-
-                AuthenticatedAppRoot(
-                    viewModel = viewModel,
-                    themeMode = themeMode,
-                    onThemeModeSelected = onThemeModeSelected,
-                    onContinueWithoutFirebase = enterLocalMode,
-                    onSignOut = {
-                        val cm = runCatching { CredentialManager.create(context) }.getOrNull()
-                        if (cm != null) {
-                            signOut(
-                                credentialManager = cm,
-                                scope = scope,
-                                context = context,
-                                onSignOutComplete = {
-                                    currentUser = null
-                                }
-                            )
-                        } else {
-                            runCatching { activeAuth?.signOut() }
-                            currentUser = null
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AuthenticatedAppRoot(
-    viewModel: EthioFitnessViewModel,
-    themeMode: AppThemeMode,
-    onThemeModeSelected: (AppThemeMode) -> Unit,
-    onContinueWithoutFirebase: () -> Unit,
-    onSignOut: () -> Unit
-) {
-    val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
-    val subscriptionInfo by viewModel.effectiveSubscription.collectAsStateWithLifecycle()
-    val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
-    val isSavingProfile by viewModel.isSavingProfile.collectAsStateWithLifecycle()
-    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
-    val strings = EthioStrings.forLanguage(currentLanguage)
-
-    val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(actionMessage) {
-        actionMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearActionMessage()
-        }
-    }
-
-    when (val state = profileState) {
-        is UiState.Loading -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        }
-        is UiState.Error -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.errorContainer
-                    ) {
-                        Text(
-                            text = state.message,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(18.dp)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
-                            onClick = { viewModel.retryInitialLoad() },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("error_retry_button")
-                        ) {
-                            Text(text = strings.retryBtn)
-                        }
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("error_sign_out_button")
-                        ) {
-                            Text(text = strings.signOut)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onContinueWithoutFirebase,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("error_continue_without_firebase_button")
-                    ) {
-                        Text(text = "Continue without Firebase")
-                    }
-                }
-            }
-        }
-        is UiState.Success -> {
-            val profile = state.data
-            if (profile == null || !profile.onboardingCompleted) {
-                OnboardingScreen(
-                    initialFullName = viewModel.initialDisplayName,
-                    email = viewModel.userEmail,
-                    currentLanguage = currentLanguage,
-                    strings = strings,
-                    isSaving = isSavingProfile,
-                    onLanguageSelected = { viewModel.setLanguage(it) },
-                    onSubmitProfile = { fullName, username, phone, age, gender, weight, height, goal, targetMuscle, activity, condition, meds, budget, lang ->
-                        viewModel.saveProfile(
-                            fullName = fullName,
-                            username = username,
-                            phoneNumber = phone,
-                            age = age,
-                            gender = gender,
-                            weightKg = weight,
-                            heightCm = height,
-                            fitnessGoal = goal,
-                            activityLevel = activity,
-                            preferredLanguage = lang,
-                            targetMuscleGroup = targetMuscle,
-                            medicalCondition = condition,
-                            medications = meds,
-                            mealBudgetTier = budget
-                        )
-                    },
-                    onSignOut = onSignOut
-                )
-            } else {
-                EthioFitnessMainShell(
-                    viewModel = viewModel,
-                    profile = profile,
-                    subscriptionInfo = subscriptionInfo,
-                    currentLanguage = currentLanguage,
-                    themeMode = themeMode,
-                    onThemeModeSelected = onThemeModeSelected,
-                    snackbarHostState = snackbarHostState,
-                    onSignOut = onSignOut
                 )
             }
         }
@@ -508,19 +166,19 @@ private data class NavTabItem(
 
 @Composable
 private fun EthioFitnessMainShell(
+    activity: FragmentActivity,
     viewModel: EthioFitnessViewModel,
-    profile: UserProfile,
-    subscriptionInfo: EffectiveSubscriptionInfo,
-    currentLanguage: AppLanguage,
     themeMode: AppThemeMode,
-    onThemeModeSelected: (AppThemeMode) -> Unit,
-    snackbarHostState: SnackbarHostState,
-    onSignOut: () -> Unit
+    onThemeModeSelected: (AppThemeMode) -> Unit
 ) {
-    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_DASHBOARD
+    val view = LocalView.current
+
+    val profile by viewModel.profile.collectAsStateWithLifecycle()
+    val subscriptionInfo by viewModel.effectiveSubscription.collectAsStateWithLifecycle()
+    val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
     val strings = EthioStrings.forLanguage(currentLanguage)
 
     val mealsState by viewModel.todayMealsState.collectAsStateWithLifecycle()
@@ -546,8 +204,6 @@ private fun EthioFitnessMainShell(
     val isTrainerResponding by viewModel.isTrainerResponding.collectAsStateWithLifecycle()
     val trainerError by viewModel.trainerError.collectAsStateWithLifecycle()
 
-    val isSuperAdminAuthorized by viewModel.isSuperAdminAuthorized.collectAsStateWithLifecycle()
-    val isCheckingAdminAccess by viewModel.isCheckingAdminAccess.collectAsStateWithLifecycle()
     val adminUnlocked by viewModel.adminUnlocked.collectAsStateWithLifecycle()
     val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
     val adminRequestsState by viewModel.adminRequestsState.collectAsStateWithLifecycle()
@@ -565,6 +221,31 @@ private fun EthioFitnessMainShell(
     val apiTokenStatusMessage by viewModel.apiTokenStatusMessage.collectAsStateWithLifecycle()
     val apiTokenStatusIsError by viewModel.apiTokenStatusIsError.collectAsStateWithLifecycle()
 
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(actionMessage) {
+        actionMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearActionMessage()
+        }
+    }
+
+    val biometricLockEnabled by viewModel.biometricLockEnabled.collectAsStateWithLifecycle()
+    val appUnlocked by viewModel.appUnlocked.collectAsStateWithLifecycle()
+    val mfaState by viewModel.mfaState.collectAsStateWithLifecycle()
+    val latestRecoveryCodes by viewModel.latestRecoveryCodes.collectAsStateWithLifecycle()
+    val syncConfig by viewModel.syncConfig.collectAsStateWithLifecycle()
+    val isSyncingNow by viewModel.isSyncingNow.collectAsStateWithLifecycle()
+    val systemHealth by viewModel.systemHealth.collectAsStateWithLifecycle()
+    val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+    val teamMembers by viewModel.teamMembers.collectAsStateWithLifecycle()
+    val activeRole by viewModel.activeRole.collectAsStateWithLifecycle()
+    val smartwatchState by viewModel.smartwatchState.collectAsStateWithLifecycle()
+    val heartRateHistory by viewModel.heartRateHistory.collectAsStateWithLifecycle()
+
+    val biometricCapability = remember(activity) { BiometricAuthHelper.checkCapability(activity) }
+    var biometricAuthError by remember { mutableStateOf<String?>(null) }
+
     var showMedicalModal by remember { mutableStateOf(false) }
     var showSponsorModal by remember { mutableStateOf(false) }
     var showProposalVaultModal by remember { mutableStateOf(false) }
@@ -573,14 +254,32 @@ private fun EthioFitnessMainShell(
         viewModel.checkAndAutoExpireOnFeatureAccess()
     }
 
+    if ((biometricLockEnabled || mfaState.enabled) && !appUnlocked) {
+        BiometricLockGateScreen(
+            biometricAvailable = biometricCapability.isAvailable,
+            biometricStatusText = biometricCapability.statusLabel,
+            mfaEnabled = mfaState.enabled,
+            onTriggerBiometric = {
+                biometricAuthError = null
+                BiometricAuthHelper.prompt(
+                    activity = activity,
+                    onSuccess = { viewModel.markAppUnlocked() },
+                    onError = { msg -> biometricAuthError = msg }
+                )
+            },
+            onSubmitMfaCode = { code -> viewModel.verifyMfaUnlock(code) },
+            authErrorMessage = biometricAuthError
+        )
+        return
+    }
+
     val navItems = listOf(
         NavTabItem(ROUTE_DASHBOARD, strings.navHome, Icons.Rounded.Home, "nav_home"),
         NavTabItem(ROUTE_SCANNER, strings.navScan, Icons.Rounded.CameraAlt, "nav_scan"),
         NavTabItem(ROUTE_WORKOUTS, strings.navWorkouts, Icons.Rounded.FitnessCenter, "nav_workouts"),
-        NavTabItem(ROUTE_PROFILE, strings.navProfile, Icons.Rounded.Person, "nav_profile")
+        NavTabItem(ROUTE_PROFILE, strings.navProfile, Icons.Rounded.Person, "nav_profile"),
+        NavTabItem(ROUTE_SUPER_ADMIN, strings.navAdmin, Icons.Rounded.AdminPanelSettings, "nav_admin_button")
     )
-
-    val view = LocalView.current
 
     fun navigateTo(route: String) {
         if (currentRoute != route) {
@@ -592,6 +291,8 @@ private fun EthioFitnessMainShell(
             restoreState = true
         }
     }
+
+    val videosUnlocked = subscriptionInfo.canUseGymWorkouts || adminUnlocked
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
@@ -605,68 +306,68 @@ private fun EthioFitnessMainShell(
                         currentLanguage = currentLanguage,
                         onLanguageSelected = { viewModel.setLanguage(it) },
                         modifier = Modifier.statusBarsPadding(),
-                    trailingContent = {
-                        IconButton(
-                            onClick = {
-                                EthioHaptics.tap(view)
-                                val next = when (themeMode) {
-                                    AppThemeMode.DARK -> AppThemeMode.LIGHT
-                                    AppThemeMode.LIGHT -> AppThemeMode.SYSTEM
-                                    AppThemeMode.SYSTEM -> AppThemeMode.DARK
-                                }
-                                onThemeModeSelected(next)
-                            },
-                            modifier = Modifier.testTag("theme_mode_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = when (themeMode) {
-                                    AppThemeMode.DARK -> Icons.Rounded.DarkMode
-                                    AppThemeMode.LIGHT -> Icons.Rounded.LightMode
-                                    AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                        trailingContent = {
+                            IconButton(
+                                onClick = {
+                                    EthioHaptics.tap(view)
+                                    val next = when (themeMode) {
+                                        AppThemeMode.DARK -> AppThemeMode.LIGHT
+                                        AppThemeMode.LIGHT -> AppThemeMode.SYSTEM
+                                        AppThemeMode.SYSTEM -> AppThemeMode.DARK
+                                    }
+                                    onThemeModeSelected(next)
                                 },
-                                contentDescription = "${strings.appearanceTitle} (${EthioStrings.themeLabel(themeMode, strings)})",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Surface(
-                            onClick = {
-                                if (!subscriptionInfo.isPaidActive ||
-                                    subscriptionInfo.daysRemaining <= EthioFitnessRules.RENEWAL_WARNING_DAYS
-                                ) {
-                                    viewModel.openUpgradeModal()
-                                } else {
-                                    navigateTo(ROUTE_PROFILE)
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
-                                MaterialTheme.colorScheme.secondary
-                            } else if (subscriptionInfo.isPaidActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
+                                modifier = Modifier.testTag("theme_mode_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = when (themeMode) {
+                                        AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                                        AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                    },
+                                    contentDescription = "${strings.appearanceTitle} (${EthioStrings.themeLabel(themeMode, strings)})",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
                             }
-                        ) {
-                            Text(
-                                text = when {
-                                    subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM -> "PRO"
-                                    subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY -> "ECO"
-                                    subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> strings.badgePending
-                                    else -> strings.badgeFree
+                            Surface(
+                                onClick = {
+                                    if (!subscriptionInfo.isPaidActive ||
+                                        subscriptionInfo.daysRemaining <= EthioFitnessRules.RENEWAL_WARNING_DAYS
+                                    ) {
+                                        viewModel.openUpgradeModal()
+                                    } else {
+                                        navigateTo(ROUTE_PROFILE)
+                                    }
                                 },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
+                                shape = RoundedCornerShape(50),
                                 color = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
-                                    Color(0xFF1F1300)
+                                    MaterialTheme.colorScheme.secondary
                                 } else if (subscriptionInfo.isPaidActive) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    MaterialTheme.colorScheme.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                }
+                            ) {
+                                Text(
+                                    text = when {
+                                        subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM -> "PRO"
+                                        subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.ECONOMY -> "ECO"
+                                        subscriptionInfo.status == SubscriptionStatus.PENDING_VERIFICATION -> strings.badgePending
+                                        else -> strings.badgeFree
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (subscriptionInfo.isPaidActive && subscriptionInfo.planTier == PlanTier.PREMIUM) {
+                                        Color(0xFF1F1300)
+                                    } else if (subscriptionInfo.isPaidActive) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
-                    }
                     )
                 }
             },
@@ -677,28 +378,16 @@ private fun EthioFitnessMainShell(
                             EthioHaptics.tap(view)
                             viewModel.openTrainerChat()
                         },
-                    containerColor = if (subscriptionInfo.canUseTrainerChatbot) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    },
-                    contentColor = if (subscriptionInfo.canUseTrainerChatbot) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        Color(0xFF1F1300)
-                    },
-                    modifier = Modifier.testTag("trainer_fab")
-                ) {
-                    Icon(
-                        imageVector = if (subscriptionInfo.canUseTrainerChatbot) {
-                            Icons.Rounded.AutoAwesome
-                        } else {
-                            Icons.Rounded.Lock
-                        },
-                        contentDescription = strings.trainerFab,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("trainer_fab")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = strings.trainerFab,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
                         Text(strings.trainerFab, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -713,21 +402,6 @@ private fun EthioFitnessMainShell(
                                 icon = { Icon(item.icon, contentDescription = item.label) },
                                 label = { Text(item.label, maxLines = 1) },
                                 modifier = Modifier.testTag(item.testTag)
-                            )
-                        }
-                        if (isSuperAdminAuthorized) {
-                            NavigationBarItem(
-                                selected = currentRoute == ROUTE_SUPER_ADMIN,
-                                onClick = { navigateTo(ROUTE_SUPER_ADMIN) },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AdminPanelSettings,
-                                        contentDescription = strings.adminTitle,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                label = { Text(strings.navAdmin, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_admin_button")
                             )
                         }
                     }
@@ -750,21 +424,6 @@ private fun EthioFitnessMainShell(
                                 modifier = Modifier.testTag(item.testTag)
                             )
                         }
-                        if (isSuperAdminAuthorized) {
-                            NavigationRailItem(
-                                selected = currentRoute == ROUTE_SUPER_ADMIN,
-                                onClick = { navigateTo(ROUTE_SUPER_ADMIN) },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AdminPanelSettings,
-                                        contentDescription = strings.adminTitle,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                label = { Text(strings.navAdmin) },
-                                modifier = Modifier.testTag("nav_admin_button")
-                            )
-                        }
                     }
                 }
 
@@ -773,16 +432,16 @@ private fun EthioFitnessMainShell(
                         navController = navController,
                         startDestination = ROUTE_DASHBOARD,
                         enterTransition = {
-                            fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 18 }
+                            fadeIn(tween(200)) + slideInHorizontally(tween(220)) { it / 18 }
                         },
                         exitTransition = {
-                            fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 18 }
+                            fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { -it / 18 }
                         },
                         popEnterTransition = {
-                            fadeIn(tween(220)) + slideInHorizontally(tween(240)) { -it / 18 }
+                            fadeIn(tween(200)) + slideInHorizontally(tween(220)) { -it / 18 }
                         },
                         popExitTransition = {
-                            fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { it / 18 }
+                            fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 18 }
                         }
                     ) {
                         composable(ROUTE_DASHBOARD) {
@@ -813,7 +472,11 @@ private fun EthioFitnessMainShell(
                                 onUpdateWeight = { newKg -> viewModel.updateCurrentWeight(newKg) },
                                 approvedSponsors = approvedSponsorships,
                                 onOpenAdvertiseModal = { showSponsorModal = true },
-                                isVideosUnlocked = subscriptionInfo.canUseGymWorkouts || isSuperAdminAuthorized
+                                isVideosUnlocked = videosUnlocked,
+                                onOpenSecurityCenter = { navigateTo(ROUTE_SECURITY_CENTER) },
+                                onOpenSmartwatch = { navigateTo(ROUTE_SMARTWATCH) },
+                                liveHeartRateBpm = smartwatchState.liveHeartRateBpm ?: heartRateHistory.firstOrNull()?.bpm,
+                                syncStatusLabel = syncConfig.lastStatus.label
                             )
                         }
                         composable(ROUTE_SCANNER) {
@@ -855,7 +518,7 @@ private fun EthioFitnessMainShell(
                                 onToggleExercise = { exId, workout -> viewModel.toggleExercise(exId, workout) },
                                 onOpenUpgradeModal = { viewModel.openUpgradeModal(PlanTier.PREMIUM) },
                                 onNotifyMessage = { msg -> viewModel.showActionMessage(msg) },
-                                isVideosUnlocked = subscriptionInfo.canUseGymWorkouts || isSuperAdminAuthorized
+                                isVideosUnlocked = videosUnlocked
                             )
                         }
                         composable(ROUTE_PROFILE) {
@@ -890,22 +553,24 @@ private fun EthioFitnessMainShell(
                                 onAddAlarm = { cat, title, h, m -> viewModel.addAlarm(cat, title, h, m) },
                                 onDeleteAlarm = { viewModel.deleteAlarm(it) },
                                 onOpenUpgradeModal = { tier -> viewModel.openUpgradeModal(tier) },
-                                onSignOut = onSignOut,
+                                onSignOut = { navigateTo(ROUTE_DASHBOARD) },
                                 themeMode = themeMode,
                                 onThemeModeSelected = onThemeModeSelected,
                                 aiTokenConfig = aiTokenConfig,
                                 onOpenApiTokenModal = { viewModel.openApiTokenModal() },
                                 approvedSponsors = approvedSponsorships,
                                 onOpenAdvertiseModal = { showSponsorModal = true },
-                                onOpenProposalVault = { showProposalVaultModal = true }
+                                onOpenProposalVault = { showProposalVaultModal = true },
+                                onOpenSecurityCenter = { navigateTo(ROUTE_SECURITY_CENTER) },
+                                onOpenSmartwatch = { navigateTo(ROUTE_SMARTWATCH) }
                             )
                         }
                         composable(ROUTE_SUPER_ADMIN) {
                             BackHandler { navigateTo(ROUTE_DASHBOARD) }
                             SuperAdminDashboardScreen(
                                 strings = strings,
-                                isSuperAdminAuthorized = isSuperAdminAuthorized,
-                                isCheckingAdminAccess = isCheckingAdminAccess,
+                                isSuperAdminAuthorized = true,
+                                isCheckingAdminAccess = false,
                                 adminUnlocked = adminUnlocked,
                                 usersState = adminUsersState,
                                 requestsState = adminRequestsState,
@@ -915,7 +580,7 @@ private fun EthioFitnessMainShell(
                                 currentUserEmail = viewModel.userEmail,
                                 currentUserUid = viewModel.currentUserId,
                                 userActivitySummaries = adminUserActivitySummaries,
-                                onRecheckAuthorization = { viewModel.recheckAdminAuthorization() },
+                                onRecheckAuthorization = { viewModel.refreshAdminData() },
                                 onUnlock = { passcode -> viewModel.unlockAdmin(passcode) },
                                 onLock = { viewModel.lockAdmin() },
                                 onRefresh = { viewModel.refreshAdminData() },
@@ -930,10 +595,7 @@ private fun EthioFitnessMainShell(
                                     viewModel.adminGenerateOtp(uid, name, tier, cycle)
                                 },
                                 onLoadUserActivity = { uid -> viewModel.adminLoadUserActivity(uid) },
-                                onSwitchAccount = {
-                                    navigateTo(ROUTE_DASHBOARD)
-                                    onSignOut()
-                                },
+                                onSwitchAccount = { navigateTo(ROUTE_DASHBOARD) },
                                 onNavigateBack = { navigateTo(ROUTE_DASHBOARD) },
                                 sponsorshipsState = adminSponsorshipsState,
                                 onAddSponsor = { name, headline, desc, addr, phone, web, amount, onDone ->
@@ -957,7 +619,73 @@ private fun EthioFitnessMainShell(
                                 onDeleteSponsor = { id, name ->
                                     viewModel.adminDeleteSponsorship(id, name)
                                 },
-                                onOpenProposalVault = { showProposalVaultModal = true }
+                                onOpenProposalVault = { showProposalVaultModal = true },
+                                systemHealth = systemHealth,
+                                syncConfig = syncConfig,
+                                activeRole = activeRole,
+                                teamMembers = teamMembers,
+                                auditLogs = auditLogs,
+                                onRefreshHealth = { viewModel.refreshSystemHealth() },
+                                onSyncNow = { viewModel.triggerSyncNow() },
+                                onOpenSecurityCenter = { navigateTo(ROUTE_SECURITY_CENTER) },
+                                onSelectActiveRole = { viewModel.setActiveRole(it) },
+                                onAddTeamMember = { name, email, role -> viewModel.addTeamMember(name, email, role) },
+                                onUpdateTeamMemberRole = { id, role -> viewModel.updateTeamMemberRole(id, role) },
+                                onRemoveTeamMember = { viewModel.removeTeamMember(it) },
+                                onExportAuditCsv = {
+                                    runCatching {
+                                        val csv = viewModel.buildCsvExport("audit")
+                                        val file = DataExportManager.writeCacheTextFile(activity, "ethiofitness_audit_logs.csv", csv)
+                                        DataExportManager.shareFile(activity, file, "text/csv", "Export Audit Logs CSV")
+                                    }
+                                }
+                            )
+                        }
+                        composable(ROUTE_SECURITY_CENTER) {
+                            SecurityAndSyncCenterScreen(
+                                biometricCapability = biometricCapability,
+                                biometricLockEnabled = biometricLockEnabled,
+                                mfaState = mfaState,
+                                latestRecoveryCodes = latestRecoveryCodes,
+                                syncConfig = syncConfig,
+                                isSyncingNow = isSyncingNow,
+                                onToggleBiometricLock = { viewModel.setBiometricLockEnabled(it) },
+                                onTestBiometricNow = {
+                                    BiometricAuthHelper.prompt(
+                                        activity = activity,
+                                        title = "Verify Biometric Access",
+                                        onSuccess = { viewModel.showActionMessage("Biometric authentication verified!") },
+                                        onError = { msg -> viewModel.showActionMessage(msg) }
+                                    )
+                                },
+                                onLockAppNow = { viewModel.lockAppNow() },
+                                onEnableTotpMfa = { secret, code -> viewModel.enableTotpMfa(secret, code) },
+                                onDisableTotpMfa = { viewModel.disableTotpMfa() },
+                                onDismissRecoveryCodes = { viewModel.dismissRecoveryCodes() },
+                                onBuildBackupEnvelope = { pass -> viewModel.buildEncryptedBackupEnvelope(pass) },
+                                onRestoreBackupEnvelope = { blob, pass -> viewModel.restoreFromEncryptedBackup(blob, pass) },
+                                onSaveSyncConfig = { url, token, auto -> viewModel.saveSyncConfiguration(url, token, auto) },
+                                onTriggerSyncNow = { viewModel.triggerSyncNow() },
+                                onTestSyncErrorAlert = { viewModel.triggerTestSyncErrorAlert() },
+                                onBuildCsvExport = { scope -> viewModel.buildCsvExport(scope) },
+                                onBuildJsonExport = { viewModel.buildJsonExport() },
+                                onGeneratePdfFile = { viewModel.generatePdfReportFile() },
+                                onNotify = { msg -> viewModel.showActionMessage(msg) },
+                                onBack = { navigateTo(ROUTE_DASHBOARD) }
+                            )
+                        }
+                        composable(ROUTE_SMARTWATCH) {
+                            SmartwatchConnectScreen(
+                                watchState = smartwatchState,
+                                heartRateHistory = heartRateHistory,
+                                requiredPermissions = viewModel.watchRequiredPermissions(),
+                                hasPermissions = { viewModel.hasWatchPermissions() },
+                                onStartScan = { viewModel.startSmartwatchScan() },
+                                onStopScan = { viewModel.stopSmartwatchScan() },
+                                onConnectDevice = { viewModel.connectSmartwatch(it) },
+                                onDisconnect = { viewModel.disconnectSmartwatch() },
+                                onNotify = { msg -> viewModel.showActionMessage(msg) },
+                                onBack = { navigateTo(ROUTE_DASHBOARD) }
                             )
                         }
                     }
@@ -984,9 +712,7 @@ private fun EthioFitnessMainShell(
                     receiptMimeType = receipt?.mimeType,
                     receiptSizeBytes = receipt?.sizeBytes,
                     receiptPreviewBase64 = receipt?.previewBase64
-                ) {
-                    onSaved()
-                }
+                ) { onSaved() }
             }
         )
     }
@@ -1070,8 +796,6 @@ private fun EthioFitnessMainShell(
     }
 
     if (showProposalVaultModal) {
-        BusinessProposalVaultModal(
-            onDismiss = { showProposalVaultModal = false }
-        )
+        BusinessProposalVaultModal(onDismiss = { showProposalVaultModal = false })
     }
 }

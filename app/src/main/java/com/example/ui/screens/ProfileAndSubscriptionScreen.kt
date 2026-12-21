@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,7 +115,9 @@ fun ProfileAndSubscriptionScreen(
     onOpenApiTokenModal: () -> Unit = {},
     approvedSponsors: List<Sponsorship> = emptyList(),
     onOpenAdvertiseModal: () -> Unit = {},
-    onOpenProposalVault: () -> Unit = {}
+    onOpenProposalVault: () -> Unit = {},
+    onOpenSecurityCenter: () -> Unit = {},
+    onOpenSmartwatch: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
@@ -380,11 +383,14 @@ fun ProfileAndSubscriptionScreen(
                 }
             }
 
-            // Security & Encrypted Data Vault Card
+            // Security, MFA, Sync & Exports Vault Card
             item {
                 Card(
+                    onClick = onOpenSecurityCenter,
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("profile_security_center_card")
                 ) {
                     Row(
                         modifier = Modifier
@@ -401,16 +407,54 @@ fun ProfileAndSubscriptionScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.securityVaultTitle,
+                                text = "Security, MFA, Sync & Exports",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = if (keystoreActive) {
-                                    "${strings.securityVaultSubtitle} • Vault Active"
+                                    "AES-256-GCM Active • Biometrics, 2FA, Backups, PDF/CSV/JSON"
                                 } else {
-                                    strings.securityVaultSubtitle
+                                    "Biometrics, 2FA, Encrypted Backups & PDF/CSV/JSON Exports"
                                 },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Smartwatch Connect Card
+            item {
+                Card(
+                    onClick = onOpenSmartwatch,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("profile_smartwatch_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Watch,
+                            contentDescription = "Smartwatch Connect",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Smartwatch & Heart Rate",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Samsung Galaxy Watch, Wear OS, Garmin, Polar, Fitbit & BLE bands",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

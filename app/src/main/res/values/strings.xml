@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">EthioFitness</string>
+    <string name="widget_title">EthioFitness Live Metrics</string>
+    <string name="widget_description">Quick view of daily calories, hydration, workout streak, and smartwatch heart rate.</string>
 </resources>

@@ -91,11 +91,11 @@ Urban Ethiopia is experiencing rapid smartphone adoption, rising wellness awaren
 
 6. SECURITY & PRIVACY ARCHITECTURE
 - Encrypted Local Vault: Sensitive health metadata, reminders, and confidential documents use AES-256-GCM encryption via Android Keystore (with hardened app-private fallback).
-- Role-Restricted Super-Admin Portal: Protected by verified Firebase Auth identity and salted SHA-256 passcode verification.
+- Role-Restricted Super-Admin Portal: Protected by salted SHA-256 owner passcode verification.
 - Zero-Permission Photo Selection: Uses Android system document/photo pickers for payment receipts and meal photos.
 
 7. GROWTH ROADMAP
-- Phase 1 (Completed): Core Android app, trilingual UI, offline Firestore, Telebirr receipt verification, paid sponsor marketplace, Super-Admin revenue charts, verified 3D workout library.
+- Phase 1 (Completed): Core Android app, trilingual UI, fast on-device storage, Telebirr receipt verification, paid sponsor marketplace, Super-Admin revenue charts, verified workout library.
 - Phase 2 (Next 90 Days): Play Store production launch, partner onboarding across 20+ gyms in Addis Ababa, direct payment gateway webhook integration.
 - Phase 3 (Months 4–12): Corporate wellness packages, certified trainer marketplace, expansion to Hawassa, Bahir Dar, Adama, and Mekelle.
 

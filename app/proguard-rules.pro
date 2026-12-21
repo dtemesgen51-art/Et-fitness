@@ -1,39 +1,46 @@
-# Keep Android entry points so release R8 shrinking never strips Application/Activity/Receiver
+# Keep Android entry points and entire app package so release R8 shrinking never strips classes needed at runtime
 -keep class com.example.EthioFitnessApplication { *; }
 -keep class com.example.MainActivity { *; }
 -keep class com.example.core.EthioAlarmReceiver { *; }
-
-# Keep Firestore model classes, core helpers, and enums for reflection/deserialization
--keep class com.example.model.** { *; }
--keepclassmembers class com.example.model.** { *; }
--keep class com.example.core.** { *; }
--keep class com.example.ui.components.EthioPlayerBridge { *; }
+-keep class com.example.** { *; }
+-keepclassmembers class com.example.** { *; }
 -keepclassmembers class com.example.ui.components.EthioPlayerBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable,Exceptions
 -keep class kotlin.Metadata { *; }
 
-# Keep Firebase Firestore, Auth, AI, App Check, and Timestamp classes
--keep class com.google.firebase.FirebaseApp { *; }
--keep class com.google.firebase.FirebaseOptions { *; }
--keep class com.google.firebase.FirebaseOptions$Builder { *; }
--keep class com.google.firebase.provider.** { *; }
--keep class com.google.firebase.firestore.** { *; }
--keep class com.google.firebase.auth.** { *; }
--keep class com.google.firebase.Timestamp { *; }
--keep class com.google.firebase.components.** { *; }
--keep class com.google.firebase.ai.** { *; }
--keep class com.google.firebase.appcheck.** { *; }
+# Keep Firebase, Firestore, Auth, AI, App Check, gRPC, Protobuf, Ktor, and OkHttp
+-keep class com.google.firebase.** { *; }
+-keepclassmembers class com.google.firebase.** { *; }
+-keep class io.grpc.** { *; }
+-keepclassmembers class io.grpc.** { *; }
+-keep class io.ktor.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class com.google.protobuf.** { *; }
 -keep class com.google.android.recaptcha.** { *; }
--keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.gms.** { *; }
 -keep class org.json.** { *; }
--dontwarn com.google.firebase.**
--dontwarn com.google.android.recaptcha.**
--dontwarn javax.annotation.**
--dontwarn org.codehaus.mojo.animal_sniffer.**
 
-# Keep Credential Manager & Google Identity Services classes
+# Keep AndroidX Startup, Emoji2, Lifecycle, Credentials, Google Identity, and Coroutines
+-keep class androidx.startup.** { *; }
+-keep class androidx.emoji2.** { *; }
+-keep class androidx.lifecycle.** { *; }
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class kotlinx.coroutines.** { *; }
 -keepclassmembers class * implements java.io.Serializable { *; }
+-keepnames class * implements java.util.ServiceLoader
+
+# Suppress harmless missing optional annotation warnings
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.recaptcha.**
+-dontwarn io.grpc.**
+-dontwarn io.ktor.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn org.slf4j.**
+-dontwarn com.google.errorprone.annotations.**

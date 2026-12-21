@@ -221,32 +221,13 @@ fun AuthScreen(
     onLanguageSelected: (AppLanguage) -> Unit,
     onAuthSuccess: () -> Unit,
     onContinueWithoutFirebase: (() -> Unit)? = null,
-    firebaseUnavailableReason: String? = null
+    firebaseUnavailableReason: String? = null,
+    isConnectingFirebase: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        runCatching { CredentialManager.create(context) }.getOrNull()
-    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
-
-    LaunchedEffect(credentialManager) {
-        val cm = credentialManager ?: return@LaunchedEffect
-        if (firebaseUnavailableReason != null) return@LaunchedEffect
-        autoSignInJob = try {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = cm,
-                onAuthSuccess = onAuthSuccess,
-                onUnauthenticated = {},
-                scope = scope
-            )
-        } catch (_: Throwable) {
-            null
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -375,12 +356,10 @@ fun AuthScreen(
                 // Primary Interactive Google Sign-In CTA
                 Button(
                     onClick = {
-                        autoSignInJob?.cancel()
-                        autoSignInJob = null
                         errorMessage = null
-                        val cm = credentialManager
+                        val cm = runCatching { CredentialManager.create(context) }.getOrNull()
                         if (cm == null) {
-                            errorMessage = "Google Sign-In is unavailable on this device. Please update Google Play Services and try again."
+                            errorMessage = "Google Sign-In is unavailable on this device. Please update Google Play Services or tap Continue without Firebase."
                             return@Button
                         }
                         isLoading = true
@@ -412,14 +391,17 @@ fun AuthScreen(
                         .height(56.dp)
                         .testTag("google_sign_in_button")
                 ) {
-                    if (isLoading) {
+                    if (isLoading || isConnectingFirebase) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(strings.signingIn, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (isLoading) strings.signingIn else "Connecting...",
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -453,7 +435,6 @@ fun AuthScreen(
                 if (onContinueWithoutFirebase != null) {
                     androidx.compose.material3.OutlinedButton(
                         onClick = {
-                            autoSignInJob?.cancel()
                             onContinueWithoutFirebase()
                         },
                         shape = RoundedCornerShape(16.dp),

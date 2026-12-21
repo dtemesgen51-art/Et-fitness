@@ -132,75 +132,133 @@ const val ROUTE_SUPER_ADMIN = "super_admin"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val enterSafeMode = CrashRecoveryManager.shouldEnterSafeMode(this, intent)
+        CrashRecoveryManager.setInSafeMode(enterSafeMode)
         // Drop potentially corrupted savedInstanceState when recovering from a startup crash.
         super.onCreate(if (enterSafeMode) null else savedInstanceState)
 
         // Ensure crash guard is active even if process was restored directly into MainActivity.
         runCatching { application?.let { CrashRecoveryManager.installGlobalHandler(it) } }
-
-        // Keep startup minimal and crash-free: Firebase connects lazily via FirebaseConnectionManager.
-        if (!enterSafeMode) {
-            runCatching { EthioNotificationHelper.ensureChannels(this) }
-        }
         runCatching { enableEdgeToEdge() }
 
-        setContent {
-            var inSafeMode by remember { mutableStateOf(enterSafeMode) }
-            var startWithoutFirebase by remember { mutableStateOf(false) }
-            val crashReport = remember(inSafeMode) {
-                if (inSafeMode) CrashRecoveryManager.getLastCrashReport(this) else null
-            }
-            var themeMode by remember {
-                mutableStateOf(
-                    runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
-                )
-            }
-            val systemDark = isSystemInDarkTheme()
-            val darkTheme = when (themeMode) {
-                AppThemeMode.DARK -> true
-                AppThemeMode.LIGHT -> false
-                AppThemeMode.SYSTEM -> systemDark
-            }
-
-            // Reset consecutive crash counter once the app renders stably for 6 seconds.
-            LaunchedEffect(inSafeMode) {
-                if (!inSafeMode) {
-                    kotlinx.coroutines.delay(6_000L)
-                    CrashRecoveryManager.markLaunchHealthy(this@MainActivity)
+        try {
+            setContent {
+                var inSafeMode by remember { mutableStateOf(enterSafeMode) }
+                var startWithoutFirebase by remember { mutableStateOf(false) }
+                val crashReport = remember(inSafeMode) {
+                    if (inSafeMode) CrashRecoveryManager.getLastCrashReport(this) else null
                 }
-            }
+                var themeMode by remember {
+                    mutableStateOf(
+                        runCatching { ThemePreferences.loadThemeMode(this) }.getOrDefault(AppThemeMode.DARK)
+                    )
+                }
+                val systemDark = isSystemInDarkTheme()
+                val darkTheme = when (themeMode) {
+                    AppThemeMode.DARK -> true
+                    AppThemeMode.LIGHT -> false
+                    AppThemeMode.SYSTEM -> systemDark
+                }
 
-            EthioFitnessTheme(darkTheme = darkTheme) {
-                if (inSafeMode) {
-                    SafeModeRecoveryScreen(
-                        report = crashReport,
-                        onRetryOpenApp = {
-                            CrashRecoveryManager.clearCrashState(this@MainActivity)
-                            startWithoutFirebase = false
-                            inSafeMode = false
-                        },
-                        onResetCacheAndRetry = {
-                            CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
-                            startWithoutFirebase = false
-                            inSafeMode = false
-                        },
-                        onContinueWithoutFirebase = {
-                            CrashRecoveryManager.clearCrashState(this@MainActivity)
-                            startWithoutFirebase = true
-                            inSafeMode = false
+                // Reset consecutive crash counter and create notification channels off the main thread.
+                LaunchedEffect(inSafeMode) {
+                    CrashRecoveryManager.setInSafeMode(inSafeMode)
+                    if (!inSafeMode) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { EthioNotificationHelper.ensureChannels(applicationContext) }
                         }
-                    )
+                        kotlinx.coroutines.delay(6_000L)
+                        CrashRecoveryManager.markLaunchHealthy(this@MainActivity)
+                    }
+                }
+
+                if (inSafeMode) {
+                    // Use a minimal system-font MaterialTheme so Safe Mode always renders even if custom fonts/themes fail.
+                    MaterialTheme(
+                        colorScheme = androidx.compose.material3.darkColorScheme(
+                            primary = Color(0xFF10B981),
+                            onPrimary = Color(0xFF022C22),
+                            secondary = Color(0xFFF59E0B),
+                            onSecondary = Color(0xFF1F1300),
+                            background = Color(0xFF0A0F0D),
+                            surface = Color(0xFF111A16),
+                            surfaceVariant = Color(0xFF1B2722),
+                            onSurface = Color(0xFFF1F5F3),
+                            onSurfaceVariant = Color(0xFF9CA3AF)
+                        )
+                    ) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            SafeModeRecoveryScreen(
+                                report = crashReport,
+                                onRetryOpenApp = {
+                                    CrashRecoveryManager.clearCrashState(this@MainActivity)
+                                    startWithoutFirebase = false
+                                    inSafeMode = false
+                                },
+                                onResetCacheAndRetry = {
+                                    CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
+                                    startWithoutFirebase = false
+                                    inSafeMode = false
+                                },
+                                onContinueWithoutFirebase = {
+                                    CrashRecoveryManager.clearCrashState(this@MainActivity)
+                                    startWithoutFirebase = true
+                                    inSafeMode = false
+                                }
+                            )
+                        }
+                    }
                 } else {
-                    AppNavigation(
-                        themeMode = themeMode,
-                        onThemeModeSelected = { nextMode ->
-                            themeMode = nextMode
-                            runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
-                        },
-                        initialNoFirebaseMode = startWithoutFirebase
-                    )
+                    EthioFitnessTheme(darkTheme = darkTheme) {
+                        AppNavigation(
+                            themeMode = themeMode,
+                            onThemeModeSelected = { nextMode ->
+                                themeMode = nextMode
+                                runCatching { ThemePreferences.saveThemeMode(this, nextMode) }
+                            },
+                            initialNoFirebaseMode = startWithoutFirebase
+                        )
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            CrashRecoveryManager.recordException(this, Thread.currentThread().name, true, t)
+            showPlainNativeFallback(t)
+        }
+    }
+
+    private fun showPlainNativeFallback(error: Throwable) {
+        try {
+            val pad = (24 * resources.displayMetrics.density).toInt()
+            val root = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(pad, pad * 2, pad, pad)
+                setBackgroundColor(android.graphics.Color.parseColor("#0A0F0D"))
+            }
+            val title = android.widget.TextView(this).apply {
+                text = "EthioFitness Recovery"
+                textSize = 22f
+                setTextColor(android.graphics.Color.WHITE)
+            }
+            val detail = android.widget.TextView(this).apply {
+                text = "\nA startup error occurred on this device:\n${error::class.java.simpleName}: ${error.message.orEmpty()}"
+                textSize = 14f
+                setTextColor(android.graphics.Color.LTGRAY)
+            }
+            val btn = android.widget.Button(this).apply {
+                text = "Reset Cache & Restart"
+                setOnClickListener {
+                    CrashRecoveryManager.clearNonAuthLocalCaches(this@MainActivity)
+                    recreate()
+                }
+            }
+            root.addView(title)
+            root.addView(detail)
+            root.addView(btn)
+            setContentView(android.widget.ScrollView(this).apply { addView(root) })
+        } catch (_: Throwable) {
         }
     }
 
@@ -218,9 +276,6 @@ fun AppNavigation(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        runCatching { CredentialManager.create(context) }.getOrNull()
-    }
     var useLocalNoFirebaseMode by remember(initialNoFirebaseMode) {
         mutableStateOf(initialNoFirebaseMode)
     }
@@ -228,19 +283,40 @@ fun AppNavigation(
     var retryConnectToken by remember { mutableIntStateOf(0) }
 
     val firebaseStatus by FirebaseConnectionManager.status.collectAsStateWithLifecycle()
-    val firebaseReady = remember(context, retryConnectToken, useLocalNoFirebaseMode) {
-        if (useLocalNoFirebaseMode) {
-            false
-        } else {
-            FirebaseConnectionManager.ensureConnected(context)
-        }
+    var firebaseAuth by remember { mutableStateOf<FirebaseAuth?>(null) }
+    var isConnectingFirebase by remember(retryConnectToken, useLocalNoFirebaseMode) {
+        mutableStateOf(!useLocalNoFirebaseMode)
     }
-    val firebaseAuth = remember(context, firebaseReady, retryConnectToken) {
-        if (firebaseReady) {
-            FirebaseConnectionManager.getAuthOrNull(context)
-        } else {
-            null
+    var firebaseInitFailedReason by remember(retryConnectToken, useLocalNoFirebaseMode) {
+        mutableStateOf<String?>(null)
+    }
+
+    // Initialize Firebase completely off the main thread with a 5-second timeout
+    // so Frame 1 renders immediately and slow/missing Play Services can never crash or ANR startup.
+    LaunchedEffect(context, retryConnectToken, useLocalNoFirebaseMode) {
+        if (useLocalNoFirebaseMode) {
+            isConnectingFirebase = false
+            firebaseAuth = null
+            return@LaunchedEffect
         }
+        isConnectingFirebase = true
+        firebaseInitFailedReason = null
+        val appCtx = context.applicationContext ?: context
+        val authResult = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (FirebaseConnectionManager.ensureConnected(appCtx)) {
+                    FirebaseConnectionManager.getAuthOrNull(appCtx)
+                } else {
+                    null
+                }
+            }
+        }
+        firebaseAuth = authResult
+        if (authResult == null) {
+            val statusReason = (FirebaseConnectionManager.status.value as? FirebaseConnectionStatus.Unavailable)?.reason
+            firebaseInitFailedReason = statusReason ?: "Firebase connection timed out on this device."
+        }
+        isConnectingFirebase = false
     }
 
     var currentUser by remember(firebaseAuth) {
@@ -265,7 +341,8 @@ fun AppNavigation(
 
     val user = currentUser
     val app = context.applicationContext as? Application
-    val unavailableReason = (firebaseStatus as? FirebaseConnectionStatus.Unavailable)?.reason
+    val unavailableReason = firebaseInitFailedReason
+        ?: (firebaseStatus as? FirebaseConnectionStatus.Unavailable)?.reason
 
     val requestFirebaseSignIn: () -> Unit = {
         FirebaseConnectionManager.resetAndRetry(context)
@@ -279,7 +356,7 @@ fun AppNavigation(
         useLocalNoFirebaseMode = true
     }
 
-    if (useLocalNoFirebaseMode || app == null || (firebaseAuth == null && !forcedAuthScreen)) {
+    if (useLocalNoFirebaseMode || app == null || (!isConnectingFirebase && firebaseAuth == null && !forcedAuthScreen)) {
         LocalGuestAppShell(
             firebaseUnavailableReason = unavailableReason,
             themeMode = themeMode,
@@ -311,14 +388,16 @@ fun AppNavigation(
                 }.getOrNull()
             },
             onContinueWithoutFirebase = enterLocalMode,
-            firebaseUnavailableReason = if (firebaseAuth == null) {
+            firebaseUnavailableReason = if (!isConnectingFirebase && firebaseAuth == null) {
                 unavailableReason ?: "Firebase could not initialize on this device."
             } else {
                 unavailableReason
-            }
+            },
+            isConnectingFirebase = isConnectingFirebase
         )
     } else {
         val uid = user.uid
+        val activeAuth = firebaseAuth
         key(uid) {
             val repositoryResult = remember(app, uid) {
                 runCatching { EthioFitnessRepository(app) }
@@ -335,7 +414,7 @@ fun AppNavigation(
                         CrashRecoveryManager.clearCrashState(context)
                         FirebaseConnectionManager.resetAndRetry(context)
                         retryConnectToken += 1
-                        currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
+                        currentUser = runCatching { activeAuth?.currentUser }.getOrNull()
                     },
                     onResetCacheAndRetry = {
                         CrashRecoveryManager.clearNonAuthLocalCaches(context)
@@ -366,9 +445,10 @@ fun AppNavigation(
                     onThemeModeSelected = onThemeModeSelected,
                     onContinueWithoutFirebase = enterLocalMode,
                     onSignOut = {
-                        if (credentialManager != null) {
+                        val cm = runCatching { CredentialManager.create(context) }.getOrNull()
+                        if (cm != null) {
                             signOut(
-                                credentialManager = credentialManager,
+                                credentialManager = cm,
                                 scope = scope,
                                 context = context,
                                 onSignOutComplete = {
@@ -376,7 +456,7 @@ fun AppNavigation(
                                 }
                             )
                         } else {
-                            runCatching { firebaseAuth.signOut() }
+                            runCatching { activeAuth?.signOut() }
                             currentUser = null
                         }
                     }

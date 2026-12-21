@@ -49,7 +49,7 @@ object CrashRecoveryManager {
     private const val KEY_LAST_CRASH_MS = "last_crash_ms"
 
     const val EXTRA_SAFE_MODE = "com.example.extra.SAFE_MODE"
-    private const val RELAUNCH_COOLDOWN_MS = 4_000L
+    private const val RELAUNCH_COOLDOWN_MS = 60_000L
     private const val MAX_TRACE_LENGTH = 3_800
 
     @Volatile
@@ -57,6 +57,13 @@ object CrashRecoveryManager {
 
     @Volatile
     private var handlingFatal = false
+
+    @Volatile
+    private var currentActivityInSafeMode = false
+
+    fun setInSafeMode(active: Boolean) {
+        currentActivityInSafeMode = active
+    }
 
     private val NON_FATAL_BACKGROUND_KEYWORDS = listOf(
         "recaptcha",
@@ -109,14 +116,14 @@ object CrashRecoveryManager {
                 return@setDefaultUncaughtExceptionHandler
             }
 
-            // For non-main errors that aren't fatal VM errors, also keep the UI alive rather than silently closing.
+            // For non-main errors that aren't fatal VM errors, keep the UI alive rather than silently closing.
             if (!isMain && throwable !is OutOfMemoryError && throwable !is InternalError) {
                 Log.w(TAG, "Contained non-fatal background crash on '${thread.name}'.")
                 return@setDefaultUncaughtExceptionHandler
             }
 
-            // Main-thread fatal crash: relaunch once cleanly into Safe Mode if not in cooldown loop.
-            if (handlingFatal) {
+            // Never auto-relaunch if Safe Mode itself crashed or we're already handling a fatal crash.
+            if (handlingFatal || currentActivityInSafeMode) {
                 defaultHandler?.uncaughtException(thread, throwable)
                 return@setDefaultUncaughtExceptionHandler
             }
@@ -130,7 +137,7 @@ object CrashRecoveryManager {
 
             if (launchedSafeMode) {
                 try {
-                    Thread.sleep(250L)
+                    Thread.sleep(200L)
                 } catch (_: InterruptedException) {
                 }
                 Process.killProcess(Process.myPid())
